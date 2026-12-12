@@ -4,8 +4,8 @@
 # SMARTDNS_MODULE_VERSION=5.0.0-stealth
 # GitHub on-demand module loader with transitive dependency resolution & SHA-256 verification.
 
-declare -A _SD_DEP_STATE=()
-declare -a _SD_EXPANDED_LIST=()
+declare -gA _SD_DEP_STATE=()
+declare -ga _SD_EXPANDED_LIST=()
 
 github_check_connectivity() {
     local probe_url err_file http_code rc=0

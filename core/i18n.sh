@@ -5,8 +5,8 @@
 # Localization dictionaries (RU/EN) and translation helpers
 
 # shellcheck disable=SC2034
-declare -A MSG_RU=()
-declare -A MSG_EN=()
+declare -gA MSG_RU=()
+declare -gA MSG_EN=()
 
 MSG_RU[M_0001]='Критическая ошибка выполнения на строке %s (код возврата: %s).'
 MSG_EN[M_0001]='Critical execution error at line %s (exit code: %s).'

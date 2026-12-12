@@ -64,7 +64,7 @@ IPSET_SAVE="/var/lib/oxidns-installer/ipset-whitelist.save"
 mkdir -p "$(dirname "${LOG_FILE}")" "$(dirname "${FIREWALL_LOG}")"
 touch "${LOG_FILE}" "${FIREWALL_LOG}"
 
-declare -A LAST_SEEN
+declare -gA LAST_SEEN
 LAST_PERSIST=0
 
 is_valid_ipv4() {
@@ -176,7 +176,7 @@ IPSET_SAVE="/var/lib/oxidns-installer/ipset-whitelist.save"
 mkdir -p "$(dirname "${XRAY_ACCESS_LOG}")" "$(dirname "${FIREWALL_LOG}")"
 touch "${XRAY_ACCESS_LOG}" "${FIREWALL_LOG}"
 
-declare -A LAST_DOT_SEEN
+declare -gA LAST_DOT_SEEN
 LAST_PERSIST=0
 
 tail -n 0 -F "${XRAY_ACCESS_LOG}" 2>/dev/null | while IFS= read -r line; do

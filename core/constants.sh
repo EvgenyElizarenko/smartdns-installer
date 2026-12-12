@@ -112,7 +112,7 @@ INSTALL_PROFILE="${INSTALL_PROFILE:-}"
 DNS_PROVIDER="${DNS_PROVIDER:-}"
 TLS_MODE="${TLS_MODE:-}"
 HOSTNAME_PROFILE_READY=0
-declare -A HOSTNAME_PROFILE=()
+declare -gA HOSTNAME_PROFILE=()
 CONTAINER_MODE="${CONTAINER_MODE:-0}"
 CONTAINER_PUBLIC_IPV4="${CONTAINER_PUBLIC_IPV4:-}"
 CONTAINER_PUBLIC_IPV6="${CONTAINER_PUBLIC_IPV6:-}"
@@ -149,7 +149,7 @@ readonly TGBOT_BACKUP_DIR="${TGBOT_VAR_DIR}/backups"
 readonly TGBOT_LOG_DIR="/var/log/smartdns-tgbot"
 readonly TGBOT_SOCKET_PATH="/run/smartdns-tg-ctl/ctl.sock"
 TG_BOT_TOKEN=""
-declare -A DOMAIN_GROUP_COUNTS=()
-declare -A DOMAIN_GROUP_SELECTED=()
+declare -gA DOMAIN_GROUP_COUNTS=()
+declare -gA DOMAIN_GROUP_SELECTED=()
 
 # ------------------------------ Logging Helpers -------------------------------
