@@ -132,7 +132,7 @@ ALLOWED_SERVICES = (
     "oxidns",
     "adguardhome",
     "xray",
-    "nginx",
+    "caddy",
     "doh-ipset-watcher",
     "dot-ipset-watcher",
     "smartdns-firewall",
@@ -611,7 +611,7 @@ def action_get_status(_params: dict[str, Any], _uid: int) -> dict[str, Any]:
     services_to_check = [
         dns_engine if dns_engine in ("oxidns", "adguardhome") else "oxidns",
         "xray",
-        "nginx",
+        "caddy",
         "doh-ipset-watcher",
         "dot-ipset-watcher",
         "smartdns-firewall",
@@ -625,8 +625,8 @@ def action_get_status(_params: dict[str, Any], _uid: int) -> dict[str, Any]:
 
     # Component availability derived factually from service states + config presence
     secrets_kv = parse_kv_file(SECRETS_FILE)
-    doh_ready = svc_states.get("nginx") == "active" and svc_states.get(services_to_check[0]) == "active" and bool(secrets_kv.get("DOH_PATH"))
-    dot_ready = svc_states.get("xray") == "active" and svc_states.get("nginx") == "active" and bool(settings.get("DOT_HOST"))
+    doh_ready = svc_states.get("caddy") == "active" and svc_states.get(services_to_check[0]) == "active" and bool(secrets_kv.get("DOH_PATH"))
+    dot_ready = svc_states.get("xray") == "active" and svc_states.get("caddy") == "active" and bool(settings.get("DOT_HOST"))
     sni_ready = svc_states.get("xray") == "active" and svc_states.get("smartdns-firewall") == "active"
 
     # Domain counts
@@ -1173,7 +1173,7 @@ def action_restart_service(params: dict[str, Any], uid: int) -> dict[str, Any]:
         dns_engine = "oxidns"
 
     if target == "stack":
-        units = [dns_engine, "xray", "nginx"]
+        units = [dns_engine, "xray", "caddy"]
     elif target in ALLOWED_SERVICES:
         units = [target]
     else:
@@ -1230,12 +1230,13 @@ def action_run_diagnostics(_params: dict[str, Any], uid: int) -> dict[str, Any]:
     if dns_engine not in ("oxidns", "adguardhome"):
         dns_engine = "oxidns"
 
-    for svc in (dns_engine, "xray", "nginx", "doh-ipset-watcher", "dot-ipset-watcher"):
+    for svc in (dns_engine, "xray", "caddy", "doh-ipset-watcher", "dot-ipset-watcher"):
         rc, out, _ = run_cmd(["systemctl", "is-active", svc], timeout=5)
         checks.append({"name": f"service:{svc}", "ok": rc == 0 and out.strip() == "active", "detail": out.strip() or "inactive"})
 
-    rc_ng, _, err_ng = run_cmd(["nginx", "-t"], timeout=8)
-    checks.append({"name": "nginx -t", "ok": rc_ng == 0, "detail": "ok" if rc_ng == 0 else scrub_secrets(err_ng.strip())[:140]})
+    caddy_bin = next((p for p in ("/usr/bin/caddy", "/usr/local/bin/caddy") if os.path.isfile(p) and os.access(p, os.X_OK)), "/usr/bin/caddy")
+    rc_cd, _, err_cd = run_cmd([caddy_bin, "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"], timeout=10)
+    checks.append({"name": "caddy validate", "ok": rc_cd == 0, "detail": "ok" if rc_cd == 0 else scrub_secrets(err_cd.strip())[:140]})
 
     if XRAY_BIN.is_file() and XRAY_CONF_DIR.is_dir():
         rc_xr, _, err_xr = run_cmd([str(XRAY_BIN), "run", "-test", "-confdir", str(XRAY_CONF_DIR)], timeout=10)
@@ -2514,14 +2515,14 @@ class SmartDnsBot:
                 return
             kb = {
                 "inline_keyboard": [
-                    [{"text": self.tr("🔄 Перезапустить стек (DNS + Xray + Nginx)", "🔄 Restart Stack (DNS + Xray + Nginx)"), "callback_data": "svc:ask:stack"}],
+                    [{"text": self.tr("🔄 Перезапустить стек (DNS + Xray + Caddy)", "🔄 Restart Stack (DNS + Xray + Caddy)"), "callback_data": "svc:ask:stack"}],
                     [
                         {"text": "OxiDNS", "callback_data": "svc:ask:oxidns"},
                         {"text": "AdGuardHome", "callback_data": "svc:ask:adguardhome"},
                     ],
                     [
                         {"text": "Xray", "callback_data": "svc:ask:xray"},
-                        {"text": "Nginx", "callback_data": "svc:ask:nginx"},
+                        {"text": "Caddy", "callback_data": "svc:ask:caddy"},
                     ],
                     [
                         {"text": "doh-watcher", "callback_data": "svc:ask:doh-ipset-watcher"},

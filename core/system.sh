@@ -122,7 +122,7 @@ run_preflight() {
     printf_tr "M_0022" "$( [[ "${DOCKER_PRESENT}" -eq 1 ]] && echo "$(tr_msg M_0020)" || echo "$(tr_msg M_0021)" )"
     printf -- '------------------------------------------------------------------------------\n'
     printf_tr "M_0023"
-    for svc in nginx xray oxidns adguardhome ufw; do
+    for svc in caddy nginx xray oxidns adguardhome ufw; do
         if systemctl is-active --quiet "${svc}" 2>/dev/null; then
             printf_tr "M_0024" "${svc}"
         else
@@ -153,40 +153,11 @@ install_system_packages() {
     export NEEDRESTART_SUSPEND=1
     apt-get update -y -q
     apt-get install -y -q curl ca-certificates gnupg2 lsb-release jq ufw ipset conntrack \
-        dnsutils openssl tar unzip socat cron logrotate python3-bcrypt
+        dnsutils openssl tar unzip socat cron logrotate python3-bcrypt \
+        debian-keyring debian-archive-keyring apt-transport-https
+
     update-ca-certificates --fresh >/dev/null 2>&1 || true
-
-    backup_file_before_modify "/etc/apt/keyrings/nginx-archive-keyring.gpg" "nginx" || return 1
-    backup_file_before_modify "/etc/apt/sources.list.d/nginx-official.list" "nginx" || return 1
-    backup_file_before_modify "/etc/apt/preferences.d/99nginx-official" "nginx" || return 1
-    backup_file_before_modify "/etc/nginx/nginx.conf" "nginx" || return 1
-
-    install -d -m 0755 /etc/apt/keyrings
-    if [[ ! -f /etc/apt/keyrings/nginx-archive-keyring.gpg ]]; then
-        curl -fsSL https://nginx.org/keys/nginx_signing.key | gpg --dearmor -o /etc/apt/keyrings/nginx-archive-keyring.gpg
-        chmod 0644 /etc/apt/keyrings/nginx-archive-keyring.gpg
-    fi
-
-    if [[ "${OS_ID}" == "debian" ]]; then
-        printf 'deb [signed-by=/etc/apt/keyrings/nginx-archive-keyring.gpg] http://nginx.org/packages/debian %s nginx\n' "${OS_CODENAME}" \
-            > /etc/apt/sources.list.d/nginx-official.list
-    else
-        printf 'deb [signed-by=/etc/apt/keyrings/nginx-archive-keyring.gpg] http://nginx.org/packages/ubuntu %s nginx\n' "${OS_CODENAME}" \
-            > /etc/apt/sources.list.d/nginx-official.list
-    fi
-
-    cat > /etc/apt/preferences.d/99nginx-official <<'EOF'
-Package: *
-Pin: origin nginx.org
-Pin: release o=nginx
-Pin-Priority: 900
-EOF
-
-    apt-get update -y -q
-    apt-get install -y -q nginx
     umask 027
-    NGINX_INSTALLED_VER="$(nginx -v 2>&1 | awk -F'/' '{print $2}')"
-    log_info_tr "installation.log" "M_0089" "${NGINX_INSTALLED_VER}"
     if declare -F check_reboot_required >/dev/null 2>&1; then
         check_reboot_required 1 || true
     fi
@@ -213,10 +184,10 @@ setup_users_and_dirs() {
     usermod -aG xray "${DNS_USER}"
     usermod -aG "${DNS_USER}" xray
 
-    if ! id -u www-data >/dev/null 2>&1; then
-        useradd --system --no-create-home --shell /usr/sbin/nologin www-data
+    usermod -aG ssl-smartdns "${DNS_USER}"
+    if id -u caddy >/dev/null 2>&1; then
+        usermod -aG ssl-smartdns caddy
     fi
-    usermod -aG ssl-smartdns www-data
     gpasswd -d xray ssl-smartdns >/dev/null 2>&1 || true
 
     install -d -m 0700 -o root -g root "${STATE_DIR}" "${BACKUP_ROOT}"
@@ -255,6 +226,7 @@ DNS_PROVIDER="${eff_dns_provider}"
 TLS_MODE="${eff_tls_mode}"
 CONTAINER_MODE="${CONTAINER_MODE:-0}"
 DNS_ENGINE="${DNS_ENGINE}"
+WEB_SERVER="${WEB_SERVER:-caddy}"
 DNS_USER="${DNS_USER}"
 ROOT_DOMAIN="${ROOT_DOMAIN}"
 DOH_HOST="${ROOT_DOMAIN}"
@@ -315,26 +287,34 @@ EOF
 }
 
 record_installed_versions() {
-    if [[ -z "${NGINX_INSTALLED_VER:-}" ]] && command -v nginx >/dev/null 2>&1; then
-        NGINX_INSTALLED_VER="$(nginx -v 2>&1 | awk -F'/' '{print $2}' || echo "unknown")"
+    if [[ -z "${CADDY_INSTALLED_VER:-}" ]]; then
+        if declare -F caddy_get_version >/dev/null 2>&1; then
+            CADDY_INSTALLED_VER="$(caddy_get_version || echo "unknown")"
+        elif command -v caddy >/dev/null 2>&1; then
+            CADDY_INSTALLED_VER="$(caddy version 2>/dev/null | awk '{print $1}' | sed 's/^v//' || echo "unknown")"
+        fi
     fi
-    NGINX_INSTALLED_VER="${NGINX_INSTALLED_VER:-unknown}"
-    local tmp_ver="${VERSIONS_FILE}.tmp"
-    cat > "${tmp_ver}" <<EOF
-INSTALL_DATE="$(date -Is)"
+    CADDY_INSTALLED_VER="${CADDY_INSTALLED_VER:-unknown}"
+    local caddy_bin_path="/usr/bin/caddy"
+    if declare -F caddy_get_bin >/dev/null 2>&1; then
+        caddy_bin_path="$(caddy_get_bin 2>/dev/null || echo "/usr/bin/caddy")"
+    elif command -v caddy >/dev/null 2>&1; then
+        caddy_bin_path="$(command -v caddy)"
+    fi
+    cat > "${VERSIONS_FILE}" <<EOF
+INSTALL_DATE="$(date '+%Y-%m-%d %H:%M:%S %z')"
 INSTALLER_VERSION="${INSTALLER_VERSION}"
+WEB_SERVER="${WEB_SERVER:-caddy}"
 DNS_ENGINE="${DNS_ENGINE}"
-DNS_VERSION="${DNS_INSTALLED_VER}"
-DNS_SOURCE_URL="${DNS_SOURCE_URL}"
-XRAY_VERSION="${XRAY_INSTALLED_VER}"
-XRAY_SOURCE_URL="${XRAY_SOURCE_URL}"
-NGINX_VERSION="${NGINX_INSTALLED_VER}"
-NGINX_SOURCE="http://nginx.org/packages/${OS_ID}"
-GEOHIDE_REPO="${GEOHIDE_REPO}"
-GEOHIDE_SOURCE_URL="${GEOHIDE_RAW_URL}"
+DNS_VERSION="${DNS_INSTALLED_VER:-unknown}"
+DNS_SOURCE="${DNS_SOURCE_URL:-unknown}"
+XRAY_VERSION="${XRAY_INSTALLED_VER:-unknown}"
+XRAY_SOURCE="${XRAY_SOURCE_URL:-unknown}"
+CADDY_VERSION="${CADDY_INSTALLED_VER}"
+CADDY_BIN="${caddy_bin_path}"
+CADDY_SOURCE="https://dl.cloudsmith.io/public/caddy/stable/deb/debian"
 EOF
-    chmod 0640 "${tmp_ver}"
-    mv -f "${tmp_ver}" "${VERSIONS_FILE}"
+    chmod 0640 "${VERSIONS_FILE}"
 }
 
 ssh_is_installed() {

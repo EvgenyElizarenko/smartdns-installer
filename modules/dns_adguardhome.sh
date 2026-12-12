@@ -121,10 +121,14 @@ dns:
   refuse_any: true
   serve_plain_dns: true
 tls:
-  enabled: false
-  server_name: "${ROOT_DOMAIN}"
+  enabled: true
+  server_name: "${DOT_HOST:-${ROOT_DOMAIN}}"
+  force_https: false
   port_https: 0
-  port_dns_over_tls: 0
+  port_dns_over_tls: 8853
+  port_dns_over_quic: 0
+  certificate_path: "${CERT_DIR}/fullchain.pem"
+  private_key_path: "${CERT_DIR}/privkey.pem"
   allow_unencrypted_doh: true
 filtering:
   protection_enabled: true
@@ -163,7 +167,7 @@ StartLimitBurst=5
 Type=simple
 User=adguard
 Group=adguard
-SupplementaryGroups=xray
+SupplementaryGroups=xray ssl-smartdns
 WorkingDirectory=/var/lib/adguardhome
 ExecStart=/usr/local/bin/AdGuardHome -c /etc/adguardhome/AdGuardHome.yaml -w /var/lib/adguardhome --no-check-update
 Restart=on-failure
@@ -181,7 +185,7 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
 ReadWritePaths=/etc/adguardhome /var/lib/adguardhome
-ReadOnlyPaths=/var/lib/dns-assets
+ReadOnlyPaths=/var/lib/dns-assets /etc/ssl/smartdns
 
 [Install]
 WantedBy=multi-user.target

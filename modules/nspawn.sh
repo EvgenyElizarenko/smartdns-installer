@@ -964,7 +964,7 @@ run_install_on_second_ip() {
     printf 'Container name          : %s\n' "${NSPAWN_CONTAINER_NAME}"
     printf 'Container rootfs        : %s (%s %s)\n' "${NSPAWN_MACHINE_DIR}" "${OS_ID}" "${OS_CODENAME}"
     printf 'Transit network         : %s (%s) <-> host0 (%s)\n' "${NSPAWN_HOST_IF}" "${NSPAWN_TRANSIT_HOST_V4}" "${NSPAWN_TRANSIT_CONT_V4}"
-    printf 'Planned services        : SmartDNS (OxiDNS/AdGuardHome), Xray SNI Proxy, Nginx, TLS renewal\n'
+    printf 'Planned services        : SmartDNS (OxiDNS/AdGuardHome), Xray SNI Proxy, Caddy, TLS renewal\n'
     printf 'Planned ports (IP #2)   : 80/TCP, 443/TCP, 853/TCP\n'
     printf 'Host firewall integration: %s (scoped SMARTDNS_NSPAWN_* rules only)\n' "${NSPAWN_HOST_FW_BACKEND}"
     if [[ "${#NSPAWN_MISSING_PKGS[@]}" -gt 0 ]]; then

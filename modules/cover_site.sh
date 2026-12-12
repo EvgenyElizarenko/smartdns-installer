@@ -56,7 +56,7 @@ validate_generated_cover_site() {
     fi
 
     # Проверка отсутствия утечек технических терминов и внутренних адресов
-    if grep -Eiq '(xray|nginx|oxidns|adguard|adguardhome|telemt|smartdns|dokodemo|ipset|iptables|127\.0\.0\.1)' "${stage_dir}/index.html" "${stage_dir}/404.html" "${stage_dir}/assets/style.css" "${stage_dir}/assets/app.js"; then
+    if grep -Eiq '(xray|nginx|caddy|oxidns|adguard|adguardhome|telemt|smartdns|dokodemo|ipset|iptables|127\.0\.0\.1)' "${stage_dir}/index.html" "${stage_dir}/404.html" "${stage_dir}/assets/style.css" "${stage_dir}/assets/app.js"; then
         log_error_tr "installation.log" "M_0133"
         return 1
     fi
@@ -907,40 +907,43 @@ EOF
 </html>
 EOF
 
-    write_web_auth_nginx_snippet "${esc_brand}" "${brand_initials}" "${esc_city}" "${stage_dir}/.web-auth-snippet.tmp"
+    write_web_auth_caddy_snippet "${esc_brand}" "${brand_initials}" "${esc_city}" "${stage_dir}/.web-auth-snippet.tmp"
     sync_cover_site_domain_metadata "${stage_dir}"
 }
 
-write_web_auth_nginx_snippet() {
+write_web_auth_caddy_snippet() {
     local raw_brand="${1:-Client Portal}"
     local raw_initials="${2:-CP}"
     local raw_city="${3:-${ROOT_DOMAIN:-Portal}}"
     local out_file="${4:-${WEB_AUTH_SNIPPET_FILE}}"
 
-    local sq="'" dl='$'
+    local bt='`' ob='{' cb='}'
     local safe_brand="${raw_brand//$'\r'/}"
     safe_brand="${safe_brand//$'\n'/ }"
-    safe_brand="${safe_brand//"${sq}"/&#39;}"
-    safe_brand="${safe_brand//"${dl}"/&#36;}"
+    safe_brand="${safe_brand//"${bt}"/&#96;}"
+    safe_brand="${safe_brand//"${ob}"/&#123;}"
+    safe_brand="${safe_brand//"${cb}"/&#125;}"
 
     local safe_initials="${raw_initials//$'\r'/}"
     safe_initials="${safe_initials//$'\n'/ }"
-    safe_initials="${safe_initials//"${sq}"/&#39;}"
-    safe_initials="${safe_initials//"${dl}"/&#36;}"
+    safe_initials="${safe_initials//"${bt}"/&#96;}"
+    safe_initials="${safe_initials//"${ob}"/&#123;}"
+    safe_initials="${safe_initials//"${cb}"/&#125;}"
 
     local safe_city="${raw_city//$'\r'/}"
     safe_city="${safe_city//$'\n'/ }"
-    safe_city="${safe_city//"${sq}"/&#39;}"
-    safe_city="${safe_city//"${dl}"/&#36;}"
+    safe_city="${safe_city//"${bt}"/&#96;}"
+    safe_city="${safe_city//"${ob}"/&#123;}"
+    safe_city="${safe_city//"${cb}"/&#125;}"
 
     install -d -m 0755 "$(dirname "${out_file}")" 2>/dev/null || mkdir -p "$(dirname "${out_file}")"
     cat > "${out_file}" <<EOF_AUTH_SNIP
-return 200 '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Client Session Active | ${safe_brand}</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/assets/style.css"></head><body><header class="site-header"><div class="wrap header-inner"><a href="/" class="brand-mark"><span class="brand-badge">${safe_initials}</span><span>${safe_brand}</span></a><nav class="nav-links"><a href="/">Overview</a><a href="/#contact">Contact</a></nav></div></header><main><section class="content-section"><div class="wrap"><div class="card"><div class="card-kicker">Client Portal</div><h3>Client Portal / Session Synchronized</h3><p>Network endpoint <strong>\$remote_addr</strong> is verified for active workspace access (24h lease).</p><a href="/" class="btn-link">Return to Overview</a></div></div></section></main><footer class="site-footer"><div class="wrap footer-inner"><span>&copy; 2026 ${safe_brand}.</span><span>${safe_city}</span></div></footer></body></html>';
+respond `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Client Session Active | ${safe_brand}</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/assets/style.css"></head><body><header class="site-header"><div class="wrap header-inner"><a href="/" class="brand-mark"><span class="brand-badge">${safe_initials}</span><span>${safe_brand}</span></a><nav class="nav-links"><a href="/">Overview</a><a href="/#contact">Contact</a></nav></div></header><main><section class="content-section"><div class="wrap"><div class="card"><div class="card-kicker">Client Portal</div><h3>Client Portal / Session Synchronized</h3><p>Network endpoint <strong>{remote_host}</strong> is verified for active workspace access (24h lease).</p><a href="/" class="btn-link">Return to Overview</a></div></div></section></main><footer class="site-footer"><div class="wrap footer-inner"><span>&copy; 2026 ${safe_brand}.</span><span>${safe_city}</span></div></footer></body></html>` 200
 EOF_AUTH_SNIP
     chmod 0644 "${out_file}" 2>/dev/null || true
 }
 
-ensure_web_auth_nginx_snippet() {
+ensure_web_auth_caddy_snippet() {
     local target_dir="${1:-${WEB_ROOT}}"
     local out_file="${2:-${WEB_AUTH_SNIPPET_FILE}}"
 
@@ -958,7 +961,7 @@ ensure_web_auth_nginx_snippet() {
     brand="${brand:-${ROOT_DOMAIN:-Client Portal}}"
     initials="${initials:-CP}"
     city="${city:-${ROOT_DOMAIN:-Portal}}"
-    write_web_auth_nginx_snippet "${brand}" "${initials}" "${city}" "${out_file}"
+    write_web_auth_caddy_snippet "${brand}" "${initials}" "${city}" "${out_file}"
 }
 
 generate_procedural_cover_site() {
@@ -966,7 +969,7 @@ generate_procedural_cover_site() {
     local force_regen="${2:-0}"
 
     if [[ "${force_regen}" != "1" && -s "${target_dir}/index.html" && -s "${target_dir}/assets/style.css" ]]; then
-        ensure_web_auth_nginx_snippet "${target_dir}" "${WEB_AUTH_SNIPPET_FILE}"
+        ensure_web_auth_caddy_snippet "${target_dir}" "${WEB_AUTH_SNIPPET_FILE}"
         log_info_tr "installation.log" "M_0136" "${target_dir}"
         return 0
     fi

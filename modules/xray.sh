@@ -157,7 +157,7 @@ configure_xray_base() {
       }
     },
     {
-      "tag": "nginx-local",
+      "tag": "caddy-local",
       "protocol": "freedom",
       "settings": {
         "redirect": "127.0.0.1:9444",
@@ -168,8 +168,7 @@ configure_xray_base() {
       "tag": "dot-backend",
       "protocol": "freedom",
       "settings": {
-        "redirect": "127.0.0.1:8853",
-        "proxyProtocol": 1
+        "redirect": "127.0.0.1:8853"
       }
     },
     {

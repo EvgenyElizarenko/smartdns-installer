@@ -398,7 +398,7 @@ initial_setup_os_update() {
     autoremove_pkgs="$(apt-get --simulate autoremove 2>/dev/null | awk '/^Remv / {print $2}' | paste -sd ' ' - || true)"
     if [[ -n "${autoremove_pkgs}" ]]; then
         local crit_hits
-        crit_hits="$(tr ' ' '\n' <<<"${autoremove_pkgs}" | grep -E '^(openssh-server|openssh-client|sudo|systemd|ufw|nginx|iptables|linux-image|libc6|bash)$' | paste -sd ',' - || true)"
+        crit_hits="$(tr ' ' '\n' <<<"${autoremove_pkgs}" | grep -E '^(openssh-server|openssh-client|sudo|systemd|ufw|caddy|nginx|iptables|linux-image|libc6|bash)$' | paste -sd ',' - || true)"
         if [[ -n "${crit_hits}" ]]; then
             printf_tr "M_0400" "${crit_hits}"
             log_warn "installation.log" "autoremove пропущен: найдены критические пакеты (${crit_hits})."
@@ -491,7 +491,7 @@ validate_admin_username() {
     local uname="$1"
     [[ "${uname}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || return 1
     case "${uname}" in
-        root|daemon|bin|sys|sync|games|man|lp|mail|news|uucp|proxy|www-data|backup|list|irc|gnats|nobody|_apt|sshd|xray|oxidns|adguard|systemd-*)
+        root|daemon|bin|sys|sync|games|man|lp|mail|news|uucp|proxy|www-data|caddy|backup|list|irc|gnats|nobody|_apt|sshd|xray|oxidns|adguard|systemd-*)
             return 1
             ;;
     esac

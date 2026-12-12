@@ -21,7 +21,8 @@ uninstall_comp_label() {
     local cid="$1"
     if [[ "${SCRIPT_LANG:-ru}" == "en" ]]; then
         case "${cid}" in
-            nginx)          printf '%s' "Nginx (SmartDNS config, hardening drop-in & repo)" ;;
+            caddy)          printf '%s' "Caddy (SmartDNS Caddyfile, hardening drop-in & repo)" ;;
+            nginx)          printf '%s' "Nginx (legacy SmartDNS config, drop-in & repo)" ;;
             xray)           printf '%s' "Xray-core (transparent SNI proxy & reload path)" ;;
             oxidns)         printf '%s' "OxiDNS (Rust SmartDNS backend)" ;;
             adguardhome)    printf '%s' "AdGuardHome (Go SmartDNS backend)" ;;
@@ -36,7 +37,8 @@ uninstall_comp_label() {
         esac
     else
         case "${cid}" in
-            nginx)          printf '%s' "Nginx (конфиг SmartDNS, drop-in hardening и репозиторий)" ;;
+            caddy)          printf '%s' "Caddy (конфиг SmartDNS Caddyfile, drop-in hardening и репозиторий)" ;;
+            nginx)          printf '%s' "Nginx (legacy конфиг SmartDNS, drop-in и репозиторий)" ;;
             xray)           printf '%s' "Xray-core (прозрачный SNI-прокси и автоперезагрузка)" ;;
             oxidns)         printf '%s' "OxiDNS (DNS-движок Rust)" ;;
             adguardhome)    printf '%s' "AdGuardHome (DNS-движок Go)" ;;
@@ -66,6 +68,9 @@ detect_installed_components() {
         UNINSTALL_BACKUP_OK=1
     fi
 
+    if manifest_has_component "caddy" || [[ -f /etc/systemd/system/caddy.service.d/hardening.conf ]] || { [[ -f "${CADDY_CONF_FILE}" ]] && grep -q 'doh-auth.log' "${CADDY_CONF_FILE}" 2>/dev/null; }; then
+        UNINSTALL_DETECTED_COMPS+=("caddy")
+    fi
     if manifest_has_component "nginx" || [[ -f /etc/systemd/system/nginx.service.d/hardening.conf ]] || { [[ -f /etc/nginx/nginx.conf ]] && grep -q 'doh-auth.log' /etc/nginx/nginx.conf 2>/dev/null; }; then
         UNINSTALL_DETECTED_COMPS+=("nginx")
     fi
@@ -211,8 +216,11 @@ validate_uninstall_dependencies() {
         local -a dep_reason=()
 
         if comp_is_keeping "xray"; then
+            if comp_is_removing "caddy"; then
+                dep_from+=("xray"); dep_need+=("caddy"); dep_reason+=("caddy-local 127.0.0.1:9444")
+            fi
             if comp_is_removing "nginx"; then
-                dep_from+=("xray"); dep_need+=("nginx"); dep_reason+=("nginx-local 127.0.0.1:9444 / dot-backend 127.0.0.1:8853")
+                dep_from+=("xray"); dep_need+=("nginx"); dep_reason+=("legacy nginx-local 127.0.0.1:9444")
             fi
             if comp_is_removing "domain-rules"; then
                 dep_from+=("xray"); dep_need+=("domain-rules"); dep_reason+=("10-smartdns-routing.json")
@@ -222,6 +230,14 @@ validate_uninstall_dependencies() {
             fi
         fi
 
+        if comp_is_keeping "caddy"; then
+            if comp_is_removing "certificates"; then
+                dep_from+=("caddy"); dep_need+=("certificates"); dep_reason+=("tls /etc/ssl/smartdns")
+            fi
+            if [[ -n "${active_dns}" ]] && comp_is_removing "${active_dns}"; then
+                dep_from+=("caddy"); dep_need+=("${active_dns}"); dep_reason+=("reverse_proxy 127.0.0.1:8053")
+            fi
+        fi
         if comp_is_keeping "nginx"; then
             if comp_is_removing "certificates"; then
                 dep_from+=("nginx"); dep_need+=("certificates"); dep_reason+=("ssl_certificate /etc/ssl/smartdns")
@@ -249,7 +265,7 @@ validate_uninstall_dependencies() {
 
         if comp_is_removing "installer-core"; then
             local kcomp
-            for kcomp in firewall ipset-watchers domain-rules systemd-timers xray nginx oxidns adguardhome; do
+            for kcomp in firewall ipset-watchers domain-rules systemd-timers xray caddy nginx oxidns adguardhome; do
                 if comp_is_keeping "${kcomp}"; then
                     dep_from+=("${kcomp}"); dep_need+=("installer-core"); dep_reason+=("/var/lib/oxidns-installer/settings")
                     break
@@ -298,6 +314,9 @@ collect_removable_packages() {
     while IFS= read -r pkg; do
         [[ -n "${pkg}" ]] || continue
         case "${pkg}" in
+            caddy)
+                if comp_is_removing "caddy"; then UNINSTALL_CANDIDATE_PKGS+=("${pkg}"); fi
+                ;;
             nginx)
                 if comp_is_removing "nginx"; then UNINSTALL_CANDIDATE_PKGS+=("${pkg}"); fi
                 ;;
@@ -460,7 +479,7 @@ remove_dir_if_empty() {
 remove_manifest_account_if_owned() {
     local acc_type="$1"
     local acc_name="$2"
-    if [[ "${acc_name}" == "www-data" || "${acc_name}" == "root" ]]; then return 0; fi
+    if [[ "${acc_name}" == "www-data" || "${acc_name}" == "caddy" || "${acc_name}" == "root" ]]; then return 0; fi
     if manifest_has_account "${acc_type}" "${acc_name}"; then
         if [[ "${acc_type}" == "USER" ]] && id -u "${acc_name}" >/dev/null 2>&1; then
             userdel "${acc_name}" 2>/dev/null || true
@@ -505,6 +524,28 @@ uninstall_component_xray() {
     remove_dir_if_empty /etc/xray
     remove_manifest_account_if_owned "USER" "xray"
     remove_manifest_account_if_owned "GROUP" "xray"
+}
+
+uninstall_component_caddy() {
+    systemctl stop caddy.service 2>/dev/null || true
+    uninstall_safe_remove_or_restore_file "/etc/systemd/system/caddy.service.d/hardening.conf" 1
+    remove_dir_if_empty /etc/systemd/system/caddy.service.d
+    systemctl daemon-reload || true
+    uninstall_safe_remove_or_restore_file "${CADDY_CONF_FILE}" 0
+    uninstall_safe_remove_or_restore_file "${WEB_AUTH_SNIPPET_FILE}" 1
+    uninstall_safe_remove_or_restore_file "/etc/apt/sources.list.d/caddy-stable.list" 1
+    uninstall_safe_remove_or_restore_file "/etc/apt/preferences.d/99caddy-official" 1
+    uninstall_safe_remove_or_restore_file "/usr/share/keyrings/caddy-stable-archive-keyring.gpg" 1
+    rm -f "${CADDY_DOH_AUTH_LOG}" "${CADDY_LOG_DIR}/access.log" 2>/dev/null || true
+    gpasswd -d caddy ssl-smartdns >/dev/null 2>&1 || true
+
+    if [[ -f "${INITIAL_BACKUP_DIR}/preinstall-packages.list" ]] && grep -qx 'caddy' "${INITIAL_BACKUP_DIR}/preinstall-packages.list" 2>/dev/null; then
+        if caddy_validate_config "${CADDY_CONF_FILE}" >/dev/null 2>&1; then
+            systemctl restart caddy.service 2>/dev/null || true
+        fi
+    else
+        systemctl disable caddy.service 2>/dev/null || true
+    fi
 }
 
 uninstall_component_nginx() {
@@ -673,7 +714,7 @@ uninstall_component_firewall() {
         ufw allow "${ssh_port}/tcp" >/dev/null 2>&1 || true
 
         ufw delete allow 853/tcp >/dev/null 2>&1 || true
-        if ! comp_is_keeping "nginx"; then
+        if ! comp_is_keeping "caddy" && ! comp_is_keeping "nginx"; then
             ufw delete allow 80/tcp >/dev/null 2>&1 || true
             ufw delete allow 443/tcp >/dev/null 2>&1 || true
         fi
@@ -824,6 +865,7 @@ run_uninstall() {
         "ipset-watchers"
         "systemd-timers"
         "xray"
+        "caddy"
         "nginx"
         "oxidns"
         "adguardhome"
@@ -847,6 +889,7 @@ run_uninstall() {
             ipset-watchers) uninstall_component_ipset_watchers || comp_rc=$? ;;
             systemd-timers) uninstall_component_systemd_timers || comp_rc=$? ;;
             xray)           uninstall_component_xray || comp_rc=$? ;;
+            caddy)          uninstall_component_caddy || comp_rc=$? ;;
             nginx)          uninstall_component_nginx || comp_rc=$? ;;
             oxidns)         uninstall_component_oxidns || comp_rc=$? ;;
             adguardhome)    uninstall_component_adguardhome || comp_rc=$? ;;

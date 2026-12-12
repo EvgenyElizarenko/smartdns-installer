@@ -945,7 +945,7 @@ jq -Rn --arg root_dom "${ROOT_DOMAIN}" --arg dot_dom "${DOT_HOST}" \
               "full:www." + $root_dom,
               "full:" + $dot_dom
             ],
-            "outboundTag": "nginx-local"
+            "outboundTag": "caddy-local"
           }
         ]
         + (if ($allowed | length) > 0 then [
@@ -980,7 +980,7 @@ jq -Rn --arg root_dom "${ROOT_DOMAIN}" --arg dot_dom "${DOT_HOST}" \
             "type": "field",
             "inboundTag": ["https-in"],
             "port": "0-65535",
-            "outboundTag": "nginx-local"
+            "outboundTag": "caddy-local"
           }
         ]
       )

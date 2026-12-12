@@ -383,24 +383,12 @@ Type=oneshot
 ExecStart=/usr/local/bin/xray-safe-reload.sh
 EOF
 
-    backup_file_before_modify "/etc/systemd/system/nginx.service.d/hardening.conf" "nginx" || return 1
-    install -d -m 0755 /etc/systemd/system/nginx.service.d
-    cat > /etc/systemd/system/nginx.service.d/hardening.conf <<'EOF'
-[Service]
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectHome=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-RestrictSUIDSGID=true
-LockPersonality=true
-EOF
+    caddy_install_systemd_hardening
 
     cat > /etc/systemd/system/doh-ipset-watcher.service <<'EOF'
 [Unit]
 Description=SmartDNS DoH Authorization ipset Watcher
-After=nginx.service smartdns-firewall.service
+After=caddy.service smartdns-firewall.service
 Requires=smartdns-firewall.service
 StartLimitIntervalSec=120
 StartLimitBurst=5
@@ -423,7 +411,7 @@ EOF
     cat > /etc/systemd/system/dot-ipset-watcher.service <<'EOF'
 [Unit]
 Description=SmartDNS DoT Authorization ipset Watcher
-After=xray.service nginx.service smartdns-firewall.service
+After=xray.service caddy.service smartdns-firewall.service
 Requires=smartdns-firewall.service
 StartLimitIntervalSec=120
 StartLimitBurst=5
@@ -493,7 +481,7 @@ EOF
         # Container itself provides mount/PID/net isolation; strip nested mount-ns hardening
         # so services run reliably without granting CAP_SYS_ADMIN to the nspawn container.
         local ufile
-        for ufile in /etc/systemd/system/oxidns.service /etc/systemd/system/adguardhome.service                      /etc/systemd/system/xray.service /etc/systemd/system/nginx.service.d/hardening.conf                      /etc/systemd/system/doh-ipset-watcher.service /etc/systemd/system/dot-ipset-watcher.service                      /etc/systemd/system/smartdns-cert-renew.service; do
+        for ufile in /etc/systemd/system/oxidns.service /etc/systemd/system/adguardhome.service                      /etc/systemd/system/xray.service /etc/systemd/system/caddy.service.d/hardening.conf                      /etc/systemd/system/doh-ipset-watcher.service /etc/systemd/system/dot-ipset-watcher.service                      /etc/systemd/system/smartdns-cert-renew.service; do
             if [[ -f "${ufile}" ]]; then
                 sed -i -E '/^(PrivateTmp|ProtectSystem|ProtectHome|ProtectKernelTunables|ProtectKernelModules|ProtectControlGroups|ReadWritePaths|ReadOnlyPaths)=/d' "${ufile}"
             fi
@@ -502,7 +490,7 @@ EOF
 
     systemctl daemon-reload
     systemctl enable smartdns-firewall.service "${DNS_ENGINE}.service" xray.service \
-        xray-reload.path nginx.service doh-ipset-watcher.service dot-ipset-watcher.service \
+        xray-reload.path caddy.service doh-ipset-watcher.service dot-ipset-watcher.service \
         geosite-update.timer geohide-update.timer
     if ! is_hostname_profile && [[ -f /etc/systemd/system/smartdns-cert-renew.timer ]]; then
         systemctl enable smartdns-cert-renew.timer
@@ -511,7 +499,7 @@ EOF
     systemctl restart smartdns-firewall.service
     systemctl restart "${DNS_ENGINE}.service"
     wait_for_dns_backend_ready "${DNS_ENGINE}" || true
-    systemctl restart nginx.service
+    systemctl restart caddy.service
     systemctl restart xray.service
     systemctl start xray-reload.path
     systemctl restart doh-ipset-watcher.service dot-ipset-watcher.service
@@ -559,6 +547,7 @@ run_install() {
     apply_pending_custom_domains
     save_persistent_settings
     install_system_packages
+    install_caddy_package
     install_xray_binary
     if [[ "${DNS_ENGINE}" == "oxidns" ]]; then
         install_oxidns_binary
@@ -587,7 +576,7 @@ run_install() {
     configure_dns_engine
 
     generate_procedural_cover_site "${WEB_ROOT}" "1"
-    configure_nginx
+    configure_caddy
     install_ipset_watchers
     configure_firewall_and_sysctl
     install_systemd_units
@@ -646,11 +635,11 @@ run_update() {
     /usr/local/bin/update-geohide-domains.sh
     configure_dns_engine
     generate_procedural_cover_site "${WEB_ROOT}" "0"
-    configure_nginx
+    configure_caddy
     install_ipset_watchers
     configure_firewall_and_sysctl
     record_installed_versions
-    systemctl restart "${DNS_ENGINE}" xray nginx doh-ipset-watcher dot-ipset-watcher
+    systemctl restart "${DNS_ENGINE}" xray caddy doh-ipset-watcher dot-ipset-watcher
     wait_for_dns_backend_ready "${DNS_ENGINE}" || true
     verify_dns_backend_isolated
     run_test_suite
@@ -671,7 +660,7 @@ run_status() {
             status_timers="certbot.timer"
         fi
     fi
-    for svc in smartdns-firewall oxidns adguardhome xray xray-reload.path nginx doh-ipset-watcher dot-ipset-watcher geosite-update.timer geohide-update.timer ${status_timers}; do
+    for svc in smartdns-firewall oxidns adguardhome xray xray-reload.path caddy doh-ipset-watcher dot-ipset-watcher geosite-update.timer geohide-update.timer ${status_timers}; do
         if systemctl list-unit-files "${svc}*" >/dev/null 2>&1; then
             printf '  %-26s : %s\n' "${svc}" "$(systemctl is-active "${svc}" 2>/dev/null || echo inactive)"
         fi
@@ -712,7 +701,7 @@ run_test_suite() {
     }
 
     # 1. Service status & non-root execution
-    for svc in "${DNS_ENGINE}" xray nginx doh-ipset-watcher dot-ipset-watcher; do
+    for svc in "${DNS_ENGINE}" xray caddy doh-ipset-watcher dot-ipset-watcher; do
         if systemctl is-active --quiet "${svc}"; then
             check_step "$(tr_msg "M_0235" "${svc}")" "PASS"
         else
@@ -737,7 +726,7 @@ run_test_suite() {
         if [[ ! -x /usr/local/bin/smartdns-hostname-cert-deploy.sh || ! -x /etc/letsencrypt/renewal-hooks/deploy/smartdns-hostname.sh ]]; then
             hn_renew_ok=0
         fi
-        if ! grep -Fq 'location ^~ /.well-known/acme-challenge/' /etc/nginx/nginx.conf 2>/dev/null; then
+        if ! grep -Fq 'handle /.well-known/acme-challenge/*' "${CADDY_CONF_FILE}" 2>/dev/null; then
             hn_renew_ok=0
         fi
         if [[ ! -f "${HOSTNAME_RENEWAL_CONF:-/nonexistent}" ]]; then
@@ -971,7 +960,7 @@ generate_installation_report() {
    Выбранный DNS-движок      : ${DNS_ENGINE}
    Версия DNS-движка         : ${DNS_VERSION}
    Версия Xray-core          : ${XRAY_VERSION}
-   Версия Nginx              : ${NGINX_VERSION}
+   Версия Caddy              : ${CADDY_VERSION:-unknown}
 
 2. ИСТОЧНИКИ И СОСТОЯНИЕ СПИСКОВ (OxiDNS & GeoHideDNS)
    OxiDNS repository         : ${OXIDNS_REPO}
@@ -1016,12 +1005,12 @@ generate_installation_report() {
 5. XRAY TRANSPARENT SNI PROXY
    Статус службы             : $(systemctl is-active xray)
    Входящие (Inbounds)       : https-in (0.0.0.0:8444 dokodemo-door), dot-in (0.0.0.0:853)
-   Исходящие (Outbounds)     : direct-v4 (UseIPv4), nginx-local (127.0.0.1:9444 PROXY protocol), dot-backend (127.0.0.1:8853), block
+   Исходящие (Outbounds)     : direct-v4 (UseIPv4), caddy-local (127.0.0.1:9444 PROXY protocol), dot-backend (127.0.0.1:8853 native DoT), block
    Проксируемых доменов      : ${FINAL_DOMAIN_COUNT:-0}
    Автоперезагрузка правил   : $(systemctl is-active xray-reload.path)
 
-6. NGINX И ПРОЦЕДУРНЫЙ САЙТ-ЗАГЛУШКА (COVER SITE)
-   Статус службы             : $(systemctl is-active nginx)
+6. CADDY И ПРОЦЕДУРНЫЙ САЙТ-ЗАГЛУШКА (COVER SITE)
+   Статус службы             : $(systemctl is-active caddy)
    Домен сайта-заглушки      : https://${ROOT_DOMAIN}
    Внутренние TLS-порты      : 9443/TCP (DNAT), 127.0.0.1:9444/TCP (PROXY protocol от Xray)
    Сертификат TLS            : ${CERT_DIR}/fullchain.pem (SAN: $( is_hostname_profile && printf '%s (existing Certbot)' "${ROOT_DOMAIN}" || printf '%s, *.%s' "${ROOT_DOMAIN}" "${ROOT_DOMAIN}" ))
@@ -1155,7 +1144,7 @@ run_switch_engine() {
     fi
 
     verify_dns_backend_isolated
-    nginx -t && systemctl reload nginx
+    caddy_safe_reload
     run_test_suite
     record_full_install_manifest
 
@@ -1234,7 +1223,7 @@ run_sync_ip() {
     /usr/local/bin/smartdns-firewall-apply.sh
 
     systemctl restart "${DNS_ENGINE}" xray
-    nginx -t && systemctl reload nginx
+    caddy_safe_reload
 
     run_test_suite
     TRANSACTION_ACTIVE=0
@@ -1333,16 +1322,16 @@ run_change_domain() {
     issue_wildcard_certificate
 
     sync_cover_site_domain_metadata
-    configure_nginx
+    configure_caddy
 
     if [[ "${DNS_ENGINE}" == "adguardhome" && -f /etc/adguardhome/AdGuardHome.yaml ]]; then
-        sed -i "s|^  server_name:.*|  server_name: \"${ROOT_DOMAIN}\"|" /etc/adguardhome/AdGuardHome.yaml
+        sed -i "s|^  server_name:.*|  server_name: \"${DOT_HOST}\"|" /etc/adguardhome/AdGuardHome.yaml
     fi
 
     /usr/local/bin/update-geohide-domains.sh
 
     systemctl restart "${DNS_ENGINE}" xray
-    nginx -t && systemctl reload nginx
+    caddy_safe_reload
 
     run_test_suite
     TRANSACTION_ACTIVE=0
@@ -1373,10 +1362,10 @@ run_regenerate_cover() {
     create_system_backup
     TRANSACTION_ACTIVE=1
     generate_procedural_cover_site "${WEB_ROOT}" "1"
-    if [[ -f /etc/nginx/nginx.conf ]] && ! grep -Fq "${WEB_AUTH_SNIPPET_FILE}" /etc/nginx/nginx.conf 2>/dev/null; then
-        configure_nginx
+    if [[ -f "${CADDY_CONF_FILE}" ]] && ! grep -Fq "${WEB_AUTH_SNIPPET_FILE}" "${CADDY_CONF_FILE}" 2>/dev/null; then
+        configure_caddy
     fi
-    nginx -t && systemctl reload nginx
+    caddy_safe_reload
     run_test_suite
     TRANSACTION_ACTIVE=0
     log_info_tr "installation.log" "M_0263"

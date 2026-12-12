@@ -536,11 +536,14 @@ fi
 mv -f "${CERT_DIR}/fullchain.pem.new" "${CERT_DIR}/fullchain.pem"
 mv -f "${CERT_DIR}/privkey.pem.new" "${CERT_DIR}/privkey.pem"
 
+CADDY_BIN="$(systemctl show -p ExecStart --value caddy.service 2>/dev/null | sed -nE 's/.*path=([^ ;]+).*/\1/p')"
+[[ -n "${CADDY_BIN}" && -x "${CADDY_BIN}" ]] || CADDY_BIN="$(command -v caddy 2>/dev/null || echo /usr/bin/caddy)"
+
 reload_failed=0
-if ! nginx -t >> "${LOG_FILE}" 2>&1; then
+if ! "${CADDY_BIN}" validate --config /etc/caddy/Caddyfile --adapter caddyfile >> "${LOG_FILE}" 2>&1; then
     reload_failed=1
-elif systemctl is-active --quiet nginx 2>/dev/null; then
-    if ! systemctl reload nginx >> "${LOG_FILE}" 2>&1; then
+elif systemctl is-active --quiet caddy 2>/dev/null; then
+    if ! systemctl reload caddy >> "${LOG_FILE}" 2>&1; then
         reload_failed=1
     fi
 fi
@@ -549,18 +552,22 @@ if [[ "${reload_failed}" -ne 0 ]]; then
     if [[ "${had_prev}" -eq 1 ]]; then
         mv -f "${CERT_DIR}/fullchain.pem.previous" "${CERT_DIR}/fullchain.pem"
         mv -f "${CERT_DIR}/privkey.pem.previous" "${CERT_DIR}/privkey.pem"
-        nginx -t >> "${LOG_FILE}" 2>&1 || true
-        if systemctl is-active --quiet nginx 2>/dev/null; then
-            systemctl reload nginx >> "${LOG_FILE}" 2>&1 || true
+        "${CADDY_BIN}" validate --config /etc/caddy/Caddyfile --adapter caddyfile >> "${LOG_FILE}" 2>&1 || true
+        if systemctl is-active --quiet caddy 2>/dev/null; then
+            systemctl reload caddy >> "${LOG_FILE}" 2>&1 || true
         fi
     fi
-    log "ERROR: Nginx validation/reload failed for ${provider_host}; previous certificates restored."
+    log "ERROR: Caddy validation/reload failed for ${provider_host}; previous certificates restored."
     echo 'SmartDNS hostname certificate deployment failed; previous files restored.' >&2
     exit 1
 fi
 
+if [[ -n "${DNS_ENGINE:-}" ]] && systemctl is-active --quiet "${DNS_ENGINE}" 2>/dev/null; then
+    systemctl restart "${DNS_ENGINE}" >> "${LOG_FILE}" 2>&1 || true
+fi
+
 rm -f "${CERT_DIR}/fullchain.pem.previous" "${CERT_DIR}/privkey.pem.previous"
-log "Successfully deployed renewed certificate for ${provider_host} and reloaded Nginx."
+log "Successfully deployed renewed certificate for ${provider_host} and reloaded Caddy + ${DNS_ENGINE:-oxidns}."
 HOOK
     chmod 0750 /usr/local/bin/smartdns-hostname-cert-deploy.sh
 
@@ -805,16 +812,24 @@ mv -f "${CERT_DIR}/fullchain.pem.new" "${CERT_DIR}/fullchain.pem"
 mv -f "${CERT_DIR}/privkey.pem.new" "${CERT_DIR}/privkey.pem"
 log "Сертификат для ${ROOT_DOMAIN} атомарно установлен в ${CERT_DIR}."
 
-if systemctl is-active --quiet nginx 2>/dev/null; then
-    if nginx -t >> "${LOG_FILE}" 2>&1; then
-        systemctl reload nginx
-        log "Nginx успешно перезагружен с актуальным TLS-сертификатом."
+CADDY_BIN="$(systemctl show -p ExecStart --value caddy.service 2>/dev/null | sed -nE 's/.*path=([^ ;]+).*/\1/p')"
+[[ -n "${CADDY_BIN}" && -x "${CADDY_BIN}" ]] || CADDY_BIN="$(command -v caddy 2>/dev/null || echo /usr/bin/caddy)"
+
+if systemctl is-active --quiet caddy 2>/dev/null; then
+    if "${CADDY_BIN}" validate --config /etc/caddy/Caddyfile --adapter caddyfile >> "${LOG_FILE}" 2>&1; then
+        systemctl reload caddy
+        log "Caddy успешно перезагружен с актуальным TLS-сертификатом."
     else
-        log "ОШИБКА: Проверка nginx -t не пройдена после установки сертификата."
+        log "ОШИБКА: Проверка caddy validate не пройдена после установки сертификата."
         exit 1
     fi
 else
-    log "Служба nginx не активна — reload пропущен (сертификат установлен)."
+    log "Служба caddy не активна — reload пропущен (сертификат установлен)."
+fi
+
+if [[ -n "${DNS_ENGINE:-}" ]] && systemctl is-active --quiet "${DNS_ENGINE}" 2>/dev/null; then
+    systemctl restart "${DNS_ENGINE}" >> "${LOG_FILE}" 2>&1 || true
+    log "DNS-движок ${DNS_ENGINE} (DoT) перезапущен с актуальным TLS-сертификатом."
 fi
 EOF
     chmod 0750 /usr/local/bin/smartdns-cert-deploy.sh

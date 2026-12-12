@@ -92,6 +92,21 @@ install_oxidns_binary() {
     log_info_tr "dns.log" "M_0102" "${DNS_INSTALLED_VER}"
 }
 
+_oxidns_append_dot_block() {
+    local plugin_type="$1"
+    local cfg_file="$2"
+    cat >> "${cfg_file}" <<EOF_OXI_DOT
+
+  - tag: dot_local
+    type: ${plugin_type}
+    args:
+      entry: "main"
+      listen: "127.0.0.1:8853"
+      cert: "${CERT_DIR}/fullchain.pem"
+      key: "${CERT_DIR}/privkey.pem"
+EOF_OXI_DOT
+}
+
 configure_oxidns_engine() {
     log_info_tr "dns.log" "M_0126"
     install -d -m 0750 -o oxidns -g oxidns /var/lib/oxidns
@@ -175,6 +190,25 @@ args:
     - path: "/dns-query"
       exec: "main"
 EOF
+    cp -f /etc/oxidns/config.yaml.tmp /etc/oxidns/config.yaml.base
+    local dot_applied=0 dot_type
+    if [[ -x /usr/local/bin/oxidns && -s "${CERT_DIR}/fullchain.pem" && -s "${CERT_DIR}/privkey.pem" ]]; then
+        for dot_type in tls_server tcp_server dot_server; do
+            cp -f /etc/oxidns/config.yaml.base /etc/oxidns/config.yaml.tmp
+            _oxidns_append_dot_block "${dot_type}" /etc/oxidns/config.yaml.tmp
+            if /usr/local/bin/oxidns check -c /etc/oxidns/config.yaml.tmp -d /var/lib/oxidns >/dev/null 2>&1; then
+                dot_applied=1
+                log_info "dns.log" "OxiDNS native DoT listener configured on 127.0.0.1:8853 (plugin: ${dot_type})."
+                break
+            fi
+        done
+    fi
+    if [[ "${dot_applied}" -eq 0 ]]; then
+        cp -f /etc/oxidns/config.yaml.base /etc/oxidns/config.yaml.tmp
+        _oxidns_append_dot_block "tls_server" /etc/oxidns/config.yaml.tmp
+    fi
+    rm -f /etc/oxidns/config.yaml.base
+
     backup_file_before_modify "/etc/oxidns/config.yaml" "oxidns" || return 1
     chown oxidns:oxidns /etc/oxidns/config.yaml.tmp
     chmod 0640 /etc/oxidns/config.yaml.tmp
@@ -194,7 +228,7 @@ StartLimitBurst=5
 Type=simple
 User=oxidns
 Group=oxidns
-SupplementaryGroups=xray
+SupplementaryGroups=xray ssl-smartdns
 WorkingDirectory=/var/lib/oxidns
 ExecStartPre=/usr/local/bin/oxidns check -c /etc/oxidns/config.yaml -d /var/lib/oxidns
 ExecStart=/usr/local/bin/oxidns start -c /etc/oxidns/config.yaml -d /var/lib/oxidns
@@ -215,7 +249,7 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
 ReadWritePaths=/var/lib/oxidns
-ReadOnlyPaths=/etc/oxidns /var/lib/dns-assets
+ReadOnlyPaths=/etc/oxidns /var/lib/dns-assets /etc/ssl/smartdns
 
 [Install]
 WantedBy=multi-user.target

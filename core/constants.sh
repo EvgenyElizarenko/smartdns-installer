@@ -10,7 +10,10 @@ SCRIPT_NAME="${SCRIPT_NAME:-$(basename -- "${SMARTDNS_SCRIPT_PATH:-install.sh}")
 readonly SCRIPT_NAME
 SCRIPT_LANG="${SCRIPT_LANG:-ru}"
 LAST_READ_EOF=0
-WEB_SERVER="${WEB_SERVER:-nginx}"
+WEB_SERVER="${WEB_SERVER:-caddy}"
+readonly CADDY_CONF_FILE="/etc/caddy/Caddyfile"
+readonly CADDY_LOG_DIR="/var/log/caddy"
+readonly CADDY_DOH_AUTH_LOG="${CADDY_LOG_DIR}/doh-auth.log"
 
 readonly LOCK_FILE="/run/lock/unified-smartdns-installer.lock"
 readonly STATE_DIR="/var/lib/oxidns-installer"
@@ -42,7 +45,7 @@ readonly LOG_DIR="/var/log/oxidns-installer"
 readonly CERT_DIR="/etc/ssl/smartdns"
 readonly CERT_STAGE_DIR="${STATE_DIR}/cert-stage"
 readonly WEB_ROOT="/var/www/studio-nord"
-WEB_AUTH_SNIPPET_FILE="${WEB_AUTH_SNIPPET_FILE:-/etc/nginx/smartdns-web-auth.conf}"
+WEB_AUTH_SNIPPET_FILE="${WEB_AUTH_SNIPPET_FILE:-/etc/caddy/smartdns-web-auth.caddy}"
 LAUNCH_DIR="$(pwd)"
 readonly LAUNCH_DIR
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"

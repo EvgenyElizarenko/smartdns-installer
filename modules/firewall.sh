@@ -57,7 +57,7 @@ install_ipset_watchers() {
 #!/usr/bin/env bash
 set -uo pipefail
 
-LOG_FILE="/var/log/nginx/doh-auth.log"
+LOG_FILE="/var/log/caddy/doh-auth.log"
 FIREWALL_LOG="/var/log/oxidns-installer/firewall.log"
 IPSET_SAVE="/var/lib/oxidns-installer/ipset-whitelist.save"
 
@@ -80,12 +80,42 @@ is_valid_ipv6() {
     [[ "${ip}" =~ ^[0-9a-fA-F:]+$ ]] && [[ "${ip}" == *:* ]]
 }
 
-tail -n 0 -F "${LOG_FILE}" 2>/dev/null | while IFS='|' read -r ts client_ip status up_status ctype bytes_sent; do
-    [[ "${status:-}" == "200" && "${up_status:-}" == "200" ]] || continue
-    [[ "${ctype:-}" == application/dns-message* || "${ctype:-}" == "web-auth-verified" ]] || continue
-    [[ "${bytes_sent:-0}" =~ ^[0-9]+$ && "${bytes_sent}" -ge 12 ]] || continue
+normalize_client_ip() {
+    local raw="$1"
+    if [[ "${raw}" =~ ^\[([0-9a-fA-F:]+)\]:[0-9]+$ ]]; then
+        raw="${BASH_REMATCH[1]}"
+    elif [[ "${raw}" =~ ^([0-9]{1,3}(\.[0-9]{1,3}){3}):[0-9]+$ ]]; then
+        raw="${BASH_REMATCH[1]}"
+    fi
+    raw="${raw#::ffff:}"
+    printf '%s' "${raw}"
+}
 
-    client_ip="${client_ip#::ffff:}"
+tail -n 0 -F "${LOG_FILE}" 2>/dev/null | jq -r --unbuffered '
+    select(type == "object")
+    | [
+        (.ts // 0 | tostring),
+        (.logger // ""),
+        (.request.client_ip // .request.remote_ip // ""),
+        (.status // 0 | tostring),
+        ((.resp_headers["Content-Type"][0] // .resp_headers["content-type"][0] // "") | tostring),
+        (.size // 0 | tostring)
+      ] | join("|")
+' 2>/dev/null | while IFS='|' read -r ts logger_name raw_ip status resp_ctype bytes_sent; do
+    [[ "${status:-}" == "200" ]] || continue
+
+    ctype=""
+    if [[ "${logger_name:-}" == "http.log.access.web_auth" ]]; then
+        ctype="web-auth-verified"
+    elif [[ "${logger_name:-}" == "http.log.access.doh_auth" ]]; then
+        [[ "${resp_ctype:-}" == application/dns-message* ]] || continue
+        [[ "${bytes_sent:-0}" =~ ^[0-9]+$ && "${bytes_sent}" -ge 12 ]] || continue
+        ctype="${resp_ctype}"
+    else
+        continue
+    fi
+
+    client_ip="$(normalize_client_ip "${raw_ip:-}")"
     now="$(date +%s)"
     key="${ctype}:${client_ip}"
     prev="${LAST_SEEN[${key}]:-0}"
@@ -290,6 +320,8 @@ else
 fi
 
 iptables -t filter -A SMARTDNS_INPUT -i lo -j ACCEPT
+iptables -t filter -A SMARTDNS_INPUT -p tcp --dport 80 --syn -m hashlimit --hashlimit-name web80_v4_rate --hashlimit-mode srcip --hashlimit-above 30/sec --hashlimit-burst 60 -j DROP
+iptables -t filter -A SMARTDNS_INPUT -p tcp --dport 9443 --syn -m hashlimit --hashlimit-name web443_v4_rate --hashlimit-mode srcip --hashlimit-above 150/sec --hashlimit-burst 300 -j DROP
 iptables -t filter -A SMARTDNS_INPUT -p tcp --dport 9443 -m conntrack --ctstate DNAT --ctorigdstport 443 -j ACCEPT
 iptables -t filter -A SMARTDNS_INPUT -p tcp --dport 9443 -j DROP
 iptables -t filter -A SMARTDNS_INPUT -p tcp -m multiport --dports 8443,9444,8853,5353,8053,3000 -j DROP
@@ -352,6 +384,8 @@ else
 fi
 
 ip6tables -t filter -A SMARTDNS6_INPUT -i lo -j ACCEPT
+ip6tables -t filter -A SMARTDNS6_INPUT -p tcp --dport 80 --syn -m hashlimit --hashlimit-name web80_v6_rate --hashlimit-mode srcip --hashlimit-above 30/sec --hashlimit-burst 60 -j DROP
+ip6tables -t filter -A SMARTDNS6_INPUT -p tcp --dport 9443 --syn -m hashlimit --hashlimit-name web443_v6_rate --hashlimit-mode srcip --hashlimit-above 150/sec --hashlimit-burst 300 -j DROP
 ip6tables -t filter -A SMARTDNS6_INPUT -p tcp --dport 9443 -m conntrack --ctstate DNAT --ctorigdstport 443 -j ACCEPT
 ip6tables -t filter -A SMARTDNS6_INPUT -p tcp --dport 9443 -j DROP
 ip6tables -t filter -A SMARTDNS6_INPUT -p tcp -m multiport --dports 8443,9444,8853,5353,8053,3000 -j DROP
