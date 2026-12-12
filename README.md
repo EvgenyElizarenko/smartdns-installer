@@ -1,3 +1,6 @@
+> **Ветка разработки `v5.0.0-stealth` (Модульная архитектура + официальный Caddy ≥ 2.7.0 + нативный DoT):**
+> Установщик переведён на модульную схему (`install.sh` + ленивая загрузка `core/` и `modules/` с проверкой SHA-256), веб-сервер Nginx заменён на официальный **Caddy ≥ 2.7.0**, а DoT (`127.0.0.1:8853`) переведён на нативный TLS в OxiDNS / AdGuardHome. Поддерживается безопасная миграция живых установок `v4.0.x` через `sudo bash ./install.sh --update` и двунаправленный откат. Файл `smartdns-installer.sh` сохранён как совместимый wrapper.
+
 <p align="center">
   <img src="docs/banner.png" alt="Unified SmartDNS Stealth Stack" width="100%">
 </p>

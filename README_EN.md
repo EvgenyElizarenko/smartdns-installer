@@ -1,3 +1,6 @@
+> **Development branch `v5.0.0-stealth` (Modular Architecture + Official Caddy >= 2.7.0 + Native DoT):**
+> The installer is now modular (`install.sh` with on-demand SHA-256-verified loading of `core/` and `modules/`), Nginx has been replaced by official **Caddy >= 2.7.0**, and DoT (`127.0.0.1:8853`) uses native TLS in OxiDNS / AdGuardHome. Transactional migration from live `v4.0.x` Nginx servers is supported via `sudo bash ./install.sh --update` with bidirectional rollback. `smartdns-installer.sh` remains available as a compatibility wrapper.
+
 <p align="center">
   <img src="docs/banner.png" alt="Unified SmartDNS Stealth Stack" width="100%">
 </p>

@@ -5,6 +5,21 @@
 
 ---
 
+## [v5.0.0-stealth] — 2026-12-12 (dev/v5.0.0-stealth)
+
+### Architecture & Modular GitHub Loader
+- **Modular refactoring:** split the 17,000-line monolith into a thin verified bootstrap master (`install.sh`), 9 core libraries (`core/*.sh`), and 13 on-demand functional modules (`modules/*.sh`), while keeping `smartdns-installer.sh` as a backwards-compatible wrapper.
+- **On-demand loading & SHA-256 integrity:** embedded `_SMARTDNS_MANIFEST_SHA256` and acyclic `_SMARTDNS_MODULE_DEPS` graph in `install.sh`; unused modules (`telegram`, `nspawn`, `init_server`, `adguardhome`, `uninstall`) are not downloaded until requested.
+- **Supply-chain & bootstrap hardening:** blocked `curl | bash` pipe execution, pinned repository (`EvgenyElizarenko/smartdns-installer`), enforced HTTPS/TLS 1.2+, atomic `mktemp` staging, CRLF/HTML/`bash -n`/API-version/SHA-256 verification, and added `scripts/sync-manifest.sh --check` as a mandatory CI gate.
+
+### Web Server Migration: Nginx -> Official Caddy (>= 2.7.0) & Native DoT
+- **Official Caddy (>= 2.7.0):** replaced Nginx with official Caddy from the stable Cloudsmith APT repository (rejecting legacy Debian/Ubuntu 2.6.2 packages) with native `proxy_protocol` on `127.0.0.1:9444`, `auto_https off`, 5 security headers, and `format filter` JSON logging that strips `request>uri` so `DOH_PATH` is never written to disk.
+- **Native DoT (Variant A):** moved internal DoT TLS termination (`127.0.0.1:8853`) to native DoT listeners in OxiDNS and AdGuardHome (via `ssl-smartdns` group; `xray` remains excluded from TLS keys), preserving Xray `dot-in` SNI filtering and `dot-ipset-watcher.sh`.
+- **JSON `doh-ipset-watcher.sh`:** migrated DoH and `/auth/` IP authorization to a single long-lived `tail -n 0 -F | jq -r --unbuffered` pipeline with immediate `web_auth` authorization for both `smartdns_clients` and `dot_clients`.
+- **Transactional migration & bidirectional rollback:** `run_update()` safely migrates live `v4.0.x` Nginx servers to Caddy (validating `Caddyfile` and Xray before stopping Nginx, preserving all secrets and Telegram Bot config) and `perform_rollback()` supports restoring both Caddy and legacy Nginx snapshots.
+
+---
+
 ## [4.0.2-stealth] — 2026-11-22
 
 ### Безопасность, откат и CI

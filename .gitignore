@@ -28,3 +28,7 @@ fw-backup/
 .DS_Store
 Thumbs.db
 .local-backups/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
