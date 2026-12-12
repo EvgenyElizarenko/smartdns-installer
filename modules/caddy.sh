@@ -188,7 +188,7 @@ configure_caddy() {
         usermod -aG ssl-smartdns caddy
     fi
 
-    install -d -m 0750 -o root -g caddy /etc/caddy
+    install -d -m 0750 -o root -g caddy "$(dirname -- "${CADDY_CONF_FILE}")"
     install -d -m 0750 -o caddy -g adm "${CADDY_LOG_DIR}"
     touch "${CADDY_DOH_AUTH_LOG}" "${CADDY_LOG_DIR}/access.log"
     chown caddy:adm "${CADDY_DOH_AUTH_LOG}" "${CADDY_LOG_DIR}/access.log"

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to create or update (e.g. v4.0.2-stealth)'
+        description: 'Release tag to create or update (e.g. v5.0.0-stealth)'
         required: true
         type: string
 
@@ -23,24 +23,29 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
-      - name: Verify syntax, static analysis, tests, and prepare release assets
+      - name: Verify syntax, static analysis, integrity, tests, and prepare release assets
         run: |
-          if grep -q $'\r' smartdns-installer.sh; then
-            echo "ERROR: CRLF line endings detected in smartdns-installer.sh"
+          if grep -rnI $'\r' install.sh smartdns-installer.sh core/ modules/ scripts/ tests/ SHA256SUMS .gitattributes; then
+            echo "ERROR: CRLF line endings detected"
             exit 1
           fi
-          bash -n smartdns-installer.sh
-          shellcheck -S warning -e SC1090,SC2034,SC2154 smartdns-installer.sh
+          for f in install.sh smartdns-installer.sh core/*.sh modules/*.sh scripts/*.sh; do
+            bash -n "$f"
+          done
+          shellcheck -x -S warning -e SC1090,SC2034,SC2154 install.sh smartdns-installer.sh core/*.sh modules/*.sh scripts/*.sh
+          bash scripts/sync-manifest.sh --check
           python3 tests/test_v401_audit_fixes.py
           python3 tests/test_v402_hardening.py
           python3 tests/test_telegram_bot.py
           python3 tests/test_hostname_profile.py
           python3 tests/test_nspawn_second_ip.py
+          python3 tests/test_loader_integrity.py
+          python3 tests/test_caddy_migration.py
           mkdir -p release-assets
-          cp -p smartdns-installer.sh release-assets/smartdns-installer.sh
+          cp -p install.sh smartdns-installer.sh SHA256SUMS release-assets/
           (
             cd release-assets
-            sha256sum smartdns-installer.sh > SHA256SUMS.txt
+            sha256sum install.sh smartdns-installer.sh SHA256SUMS > SHA256SUMS.txt
           )
 
       - name: Create or update GitHub Release as Latest

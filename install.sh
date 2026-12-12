@@ -57,8 +57,8 @@ declare -rA _SMARTDNS_MANIFEST_SHA256=(
     ["core/rollback.sh"]="d100280828ceba6e733c0e22207c2b8b1208441826f4b8ca6ff361f7f4b4d1d1"
     ["core/system.sh"]="c45d6d84e80441d31ebc29c4ad19832d026757b627d84551daf86626402a957d"
     ["core/validation.sh"]="6078947a8762257baf13d42f0b040a0badac0fc913b5f0d54ada6e0f33eed336"
-    ["modules/caddy.sh"]="297a6cc155e0f19b77a81206f291045a6e8c479ab3a6f8a9990b02b3cafa1501"
-    ["modules/cover_site.sh"]="edeeac76742fa116b77e67b2e83c335026ddc409d87406f70d835168c07c5bf9"
+    ["modules/caddy.sh"]="00541bdf7a21ea94dd7394f7a01b0edfd94996fc770c9273974246e123da9012"
+    ["modules/cover_site.sh"]="7404c21bc4527029f5a4786fcbb0168b1b9bfb4dd83041dbb7d7f26f09363c4c"
     ["modules/dns_adguardhome.sh"]="0999057db3c6222ad644a3a887b9af279561cd0091c14a6fbf273074cd819ca9"
     ["modules/dns_oxidns.sh"]="b5994902a214a029325ca5c5bd3ddc085087e6782ac8e9ea7b82db01e231ff46"
     ["modules/domains.sh"]="869c222a3346f8faf9f43a6c7c2cd5f39940f323061680b84267d219c0fd230a"
@@ -66,7 +66,7 @@ declare -rA _SMARTDNS_MANIFEST_SHA256=(
     ["modules/init_server.sh"]="edf3748a05262cb34df8e509574c1e40dbf90d67947f4c0a5f27e10c8a93eee7"
     ["modules/maintenance.sh"]="5663da9cdb0924850defce5260ed0c226cba94ba23989c8272fe703e9bd73905"
     ["modules/nspawn.sh"]="82d0b04846a09c41c78cd17c025c5fe95c00c001a0a9d17a379b11f566f53598"
-    ["modules/telegram.sh"]="bd0219304a48359435f329cac700c4446bfbe7d6ce50f2f964d3e28499a8d19f"
+    ["modules/telegram.sh"]="e25737706cc10b0bc623ad273edbc22d95287589fdb59258c0d4735d29d1a92a"
     ["modules/tls.sh"]="2a086f14cb8b86d4dff4e68f825659e3fc51616ec4bb33645dd9ef6e3188e181"
     ["modules/uninstall.sh"]="0b5a4f51c54a99ca5c44263428ab3405bbcf7696edd7d712aac6f3edf2677ccf"
     ["modules/xray.sh"]="0565ee49c9021b0579e26001e672b71a4258052a5866db4f2327478800a82e4a"
@@ -522,6 +522,18 @@ _sd_main_bootstrap() {
 
 print_help() {
     printf_tr "M_0273"
+    printf '\nProvider Hostname profile (No Cloudflare account required):\n'
+    printf '  --profile hostname         Use existing Certbot certificate & provider hostname\n'
+    printf '  --hostname-check           Read-only Provider Hostname preflight check\n'
+    printf '\nTelegram Bot (Optional, Owner-Only):\n'
+    printf '  --install-telegram-bot     Install and configure isolated Telegram Bot\n'
+    printf '  --telegram-bot-config      Reconfigure Telegram Bot token/admin/modules\n'
+    printf '  --telegram-bot-check       Run Telegram Bot API & ctl.sock health check\n'
+    printf '  --telegram-bot-status      Show Telegram Bot service and socket status\n'
+    printf '  --telegram-bot-start       Start Telegram Bot services\n'
+    printf '  --telegram-bot-stop        Stop Telegram Bot services\n'
+    printf '  --telegram-bot-restart     Restart Telegram Bot services\n'
+    printf '  --telegram-bot-remove      Remove ONLY Telegram Bot (SmartDNS untouched)\n'
     printf '\nModular loader options:\n'
     printf '  --version                  Show installer version and active Git ref\n'
     printf '  --ref <ref>                Pin GitHub ref (dev/v5.0.0-stealth, main, vX.Y.Z, or 40-char SHA)\n'

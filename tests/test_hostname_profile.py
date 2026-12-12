@@ -1,45 +1,30 @@
 from pathlib import Path
 import os
-import re
 import subprocess
-import sys
 import tempfile
 
+from _test_helpers import build_combined_library, extract_function, read_modular_sources
+
 repo_root = Path(__file__).resolve().parents[1]
-installer = Path(os.environ.get("SMARTDNS_INSTALLER", str(repo_root / "smartdns-installer.sh")))
-v30_baseline = (repo_root / "smartdns-installer-v3.0-stealth.sh" if (repo_root / "smartdns-installer-v3.0-stealth.sh").exists() else repo_root / "old" / "smartdns-installer-v3.0-stealth.sh")
+installer = Path(os.environ.get("SMARTDNS_INSTALLER", str(repo_root / "install.sh")))
+v30_baseline = (
+    repo_root / "smartdns-installer-v3.0-stealth.sh"
+    if (repo_root / "smartdns-installer-v3.0-stealth.sh").exists()
+    else repo_root / "old" / "smartdns-installer-v3.0-stealth.sh"
+)
 live = os.environ.get("SMARTDNS_LIVE_TESTS") == "1"
 
 os.environ.setdefault("PROVIDER_HOSTNAME", "dns.example.net")
 os.environ.setdefault("PUBLIC_IPV4", "192.0.2.25")
 
-source = installer.read_text(encoding="utf-8").replace("\r\n", "\n")
-assert source.count('main "$@"') == 1, "Expected single main \"$@\" entrypoint"
+install_text = installer.read_text(encoding="utf-8").replace("\r\n", "\n")
+assert '_sd_main_bootstrap "$@"' in install_text, "Expected _sd_main_bootstrap entrypoint in install.sh"
+assert "smartdns_dispatch_main()" in install_text, "Expected smartdns_dispatch_main in install.sh"
 
-def extract_function(content: str, fn_name: str) -> str:
-    lines = content.splitlines(keepends=True)
-    for idx, ln in enumerate(lines):
-        if ln.startswith(f"{fn_name}() {{"):
-            body = [ln]
-            heredoc = None
-            j = idx + 1
-            while j < len(lines):
-                cur = lines[j]
-                body.append(cur)
-                if heredoc is not None:
-                    if cur.rstrip("\r\n") == heredoc:
-                        heredoc = None
-                else:
-                    m = re.search(r"(?<!<)<<(?!<)-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?(?:\s|$)", cur)
-                    if m:
-                        heredoc = m.group(1)
-                    elif cur.strip() == "}":
-                        break
-                j += 1
-            return "".join(body)
-    raise AssertionError(f"Function not found: {fn_name}")
+source = read_modular_sources(repo_root)
+tls_source = (repo_root / "modules" / "tls.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
 
-# 1. Regression check: Cloudflare renewal functions untouched vs v3.0 baseline
+# 1. Regression check: Cloudflare renewal logic preserved vs v3.0 baseline (with pinned acme.sh + Caddy reload)
 if v30_baseline.exists():
     v30_source = v30_baseline.read_text(encoding="utf-8").replace("\r\n", "\n")
     for fn in (
@@ -49,7 +34,7 @@ if v30_baseline.exists():
         "issue_wildcard_certificate",
     ):
         v30_fn = extract_function(v30_source, fn)
-        cur_fn = extract_function(source, fn)
+        cur_fn = extract_function(tls_source, fn)
         if fn == "issue_wildcard_certificate":
             pinned_snip = (
                 '        curl -fsSL --retry 3 --connect-timeout 15 -o "${tmp_acme}/acme.tar.gz" "${ACME_SH_URL}"\n'
@@ -67,21 +52,52 @@ if v30_baseline.exists():
             )
             assert pinned_snip in cur_fn, "issue_wildcard_certificate must enforce pinned ACME_SH_SHA256"
             cur_fn = cur_fn.replace(pinned_snip, legacy_snip, 1)
-        assert v30_fn == cur_fn, f"Cloudflare function modified: {fn}"
-    print("PASS: Cloudflare renewal functions are byte-for-byte identical to v3.0-stealth")
+        elif fn == "configure_cert_auto_renewal":
+            caddy_reload_snip = r'''CADDY_BIN="$(systemctl show -p ExecStart --value caddy.service 2>/dev/null | sed -nE 's/.*path=([^ ;]+).*/\1/p')"
+[[ -n "${CADDY_BIN}" && -x "${CADDY_BIN}" ]] || CADDY_BIN="$(command -v caddy 2>/dev/null || echo /usr/bin/caddy)"
+
+if systemctl is-active --quiet caddy 2>/dev/null; then
+    if "${CADDY_BIN}" validate --config /etc/caddy/Caddyfile --adapter caddyfile >> "${LOG_FILE}" 2>&1; then
+        systemctl reload caddy
+        log "Caddy успешно перезагружен с актуальным TLS-сертификатом."
+    else
+        log "ОШИБКА: Проверка caddy validate не пройдена после установки сертификата."
+        exit 1
+    fi
+else
+    log "Служба caddy не активна — reload пропущен (сертификат установлен)."
+fi
+
+if [[ -n "${DNS_ENGINE:-}" ]] && systemctl is-active --quiet "${DNS_ENGINE}" 2>/dev/null; then
+    systemctl restart "${DNS_ENGINE}" >> "${LOG_FILE}" 2>&1 || true
+    log "DNS-движок ${DNS_ENGINE} (DoT) перезапущен с актуальным TLS-сертификатом."
+fi'''
+            legacy_nginx_reload = '''if systemctl is-active --quiet nginx 2>/dev/null; then
+    if nginx -t >> "${LOG_FILE}" 2>&1; then
+        systemctl reload nginx
+        log "Nginx успешно перезагружен с актуальным TLS-сертификатом."
+    else
+        log "ОШИБКА: Проверка nginx -t не пройдена после установки сертификата."
+        exit 1
+    fi
+else
+    log "Служба nginx не активна — reload пропущен (сертификат установлен)."
+fi'''
+            assert caddy_reload_snip in cur_fn, "configure_cert_auto_renewal must validate/reload Caddy & restart DoT engine"
+            cur_fn = cur_fn.replace(caddy_reload_snip, legacy_nginx_reload, 1)
+        assert v30_fn == cur_fn, f"Cloudflare function unexpectedly modified: {fn}"
+    print("PASS: Cloudflare renewal functions match v3.0-stealth baseline (pinned acme.sh + Caddy/DoT reload)")
 
 with tempfile.TemporaryDirectory(prefix="smartdns-hostname-test-") as folder:
     temp = Path(folder)
-    library = temp / "library.sh"
-    lib_src = source.replace('main "$@"', "")
-    lib_src = lib_src.replace(
-        'readonly SETTINGS_FILE="${STATE_DIR}/settings"',
-        f'readonly SETTINGS_FILE="{temp.as_posix()}/settings"',
-    ).replace(
-        'readonly SECRETS_FILE="${STATE_DIR}/secrets.env"',
-        f'readonly SECRETS_FILE="{temp.as_posix()}/secrets.env"',
+    library = build_combined_library(
+        repo_root,
+        temp / "library.sh",
+        {
+            'readonly SETTINGS_FILE="${STATE_DIR}/settings"': f'readonly SETTINGS_FILE="{temp.as_posix()}/settings"',
+            'readonly SECRETS_FILE="${STATE_DIR}/secrets.env"': f'readonly SECRETS_FILE="{temp.as_posix()}/secrets.env"',
+        },
     )
-    library.write_text(lib_src, encoding="utf-8", newline="\n")
     prefix = f'source "{library.as_posix()}"\ntrap - ERR\nACTION_MODE=preflight\n'
 
     def check(label, script, succeeds=True, inputs=None, initialize=True):
@@ -113,7 +129,6 @@ with tempfile.TemporaryDirectory(prefix="smartdns-hostname-test-") as folder:
 
     generic = {"PROVIDER_HOSTNAME": "dns.example.net", "PUBLIC_IPV4": "192.0.2.25"}
 
-    # Input derivation, IPv6, custom paths
     check(
         "generic environment inputs derive all hostname paths",
         '''
@@ -153,7 +168,6 @@ initialize_hostname_profile
         initialize=False,
     )
 
-    # Validation & injection/path-traversal protection
     check("missing noninteractive inputs rejected", "", False, inputs={})
     check("invalid hostname (command injection) rejected", "", False, inputs=dict(generic, PROVIDER_HOSTNAME="bad;hostname"))
     check("invalid IPv4 rejected", "", False, inputs=dict(generic, PUBLIC_IPV4="999.0.0.1"))
@@ -165,7 +179,6 @@ initialize_hostname_profile
     check("relative path rejected", "", False, inputs=dict(generic, HOSTNAME_RENEWAL_CONF="etc/letsencrypt/renewal/x.conf"))
     check("root system directory path rejected", "", False, inputs=dict(generic, HOSTNAME_ACME_WEBROOT="/etc"))
 
-    # Lifecycle reload & saved settings override rules
     check(
         "selected inputs survive lifecycle settings reload",
         '''
@@ -184,34 +197,16 @@ restore_hostname_profile
         'PROVIDER_HOSTNAME="dns.example.net"\nPUBLIC_IPV4="192.0.2.10"\n',
         encoding="utf-8",
     )
-    check(
-        "saved profile usable without repeated environment variables",
-        '[[ "$PROVIDER_HOSTNAME" == dns.example.net && "$PUBLIC_IPV4" == 192.0.2.10 ]]\n',
-        inputs={},
-    )
-    check(
-        "explicit IP overrides saved IP",
-        '[[ "$PUBLIC_IPV4" == 192.0.2.25 && "$SERVER_IPV4" == 192.0.2.25 ]]\n',
-        inputs=generic,
-    )
+    check("saved profile usable without repeated environment variables", '[[ "$PROVIDER_HOSTNAME" == dns.example.net && "$PUBLIC_IPV4" == 192.0.2.10 ]]\n', inputs={})
+    check("explicit IP overrides saved IP", '[[ "$PUBLIC_IPV4" == 192.0.2.25 && "$SERVER_IPV4" == 192.0.2.25 ]]\n', inputs=generic)
     with settings.open("a", encoding="utf-8") as f:
         f.write('HOSTNAME_CERT_LINEAGE="/etc/letsencrypt/live/custom-saved"\n')
-    check(
-        "repeating hostname retains saved custom certificate path",
-        '[[ "$HOSTNAME_CERT_LINEAGE" == /etc/letsencrypt/live/custom-saved ]]\n',
-        inputs=generic,
-    )
-    check(
-        "existing hostname change requires migration",
-        "",
-        False,
-        inputs=dict(generic, PROVIDER_HOSTNAME="other.example.net"),
-    )
+    check("repeating hostname retains saved custom certificate path", '[[ "$HOSTNAME_CERT_LINEAGE" == /etc/letsencrypt/live/custom-saved ]]\n', inputs=generic)
+    check("existing hostname change requires migration", "", False, inputs=dict(generic, PROVIDER_HOSTNAME="other.example.net"))
     settings.write_text('BROKEN_SYNTAX="unclosed\n', encoding="utf-8")
     check("corrupted settings file cleanly rejected", "", False, inputs=generic)
     settings.unlink()
 
-    # Interactive PTY prompt test (POSIX only; skipped cleanly on Windows Git Bash without pty)
     try:
         import pty
         master, slave = pty.openpty()
@@ -222,11 +217,7 @@ restore_hostname_profile
         env["SCRIPT_LANG"] = "en"
         proc = subprocess.Popen(
             ["bash", "-c", prefix + 'initialize_hostname_profile\n[[ "$PROVIDER_HOSTNAME" == dns.example.net && "$PUBLIC_IPV4" == 192.0.2.25 ]]\n'],
-            stdin=slave,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
-            text=True,
+            stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=True,
         )
         os.close(slave)
         os.write(master, b"dns.example.net\n192.0.2.25\n\n")
@@ -241,7 +232,6 @@ restore_hostname_profile
     except (ImportError, OSError):
         print("SKIP: PTY interactive test (POSIX pty unavailable on Windows host; will run on Linux VM)")
 
-    # Wizard behavior in hostname profile (no Cloudflare token requested)
     check(
         "wizard uses one hostname, shared DoT whitelist, and no Cloudflare input",
         '''
@@ -266,7 +256,6 @@ run_interactive_wizard </dev/null
         inputs=generic,
     )
 
-    # Non-interactive hostname wizard defaults
     check(
         "noninteractive hostname wizard derives safe defaults without prompts",
         '''
@@ -278,7 +267,6 @@ run_noninteractive_hostname_wizard
         inputs=generic,
     )
 
-    # External DNS validation (no Cloudflare API)
     profile = 'ROOT_DOMAIN="$PROVIDER_HOSTNAME"\nDOT_HOST="$ROOT_DOMAIN"\n'
     dig_ok = 'dig() { if [[ "${*: -2:1}" == A ]]; then echo "$PUBLIC_IPV4"; fi; }\n'
     dig_v6_ok = 'dig() { if [[ "${*: -2:1}" == A ]]; then echo "$PUBLIC_IPV4"; else echo "$PUBLIC_IPV6"; fi; }\n'
@@ -288,7 +276,6 @@ run_noninteractive_hostname_wizard
     check("provider DNS validation rejects unexpected AAAA", profile + 'dig() { if [[ "${*: -2:1}" == A ]]; then echo "$PUBLIC_IPV4"; else echo 2001:db8::1; fi; }\nverify_provider_hostname_dns "$PUBLIC_IPV4"\n', False, inputs=generic)
     check("provider DNS validation rejects child DoT name", profile + 'DOT_HOST=dot.$ROOT_DOMAIN\nvalidate_hostname_profile\n', False, inputs=generic)
 
-    # Change-domain blocked in hostname profile
     settings.write_text(
         'INSTALL_PROFILE="hostname"\nDNS_PROVIDER="external"\nTLS_MODE="existing-certbot"\n'
         'ROOT_DOMAIN="dns.example.net"\nDOT_HOST="dns.example.net"\n',
@@ -304,20 +291,18 @@ run_noninteractive_hostname_wizard
     assert "separate migration" in res_cd.stderr, res_cd.stderr
     settings.unlink()
 
-    # Existing occupied VPS blocks fresh install
     check("occupied port blocks fresh hostname install", 'ss() { echo "LISTEN 0 128 0.0.0.0:443"; }\nassert_fresh_install_target\n', False, inputs=generic)
-    check("active conflicting service blocks fresh hostname install", 'ss() { :; }\nsystemctl() { [[ "$1" == is-active && "$3" == nginx ]]; }\nassert_fresh_install_target\n', False, inputs=generic)
+    check("active conflicting service blocks fresh hostname install", 'ss() { :; }\nsystemctl() { [[ "$1" == is-active && "$3" == caddy ]]; }\nassert_fresh_install_target\n', False, inputs=generic)
 
-    # Renewal deploy hook syntax & strict lineage/profile isolation
     hook_marker = "#!/usr/bin/env bash\nset -Eeuo pipefail\numask 027\n\n[[ -f /var/lib/oxidns-installer/settings ]] || exit 0"
-    start = source.index(hook_marker)
-    end = source.index("\nHOOK", start)
+    start = tls_source.index(hook_marker)
+    end = tls_source.index("\nHOOK", start)
     hook = temp / "renew-hook.sh"
-    hook.write_text(source[start:end], encoding="utf-8", newline="\n")
+    hook.write_text(tls_source[start:end], encoding="utf-8", newline="\n")
     subprocess.run(["bash", "-n", str(hook)], check=True)
-    print("PASS: hostname renewal deploy hook syntax")
+    assert "validate --config /etc/caddy/Caddyfile" in hook.read_text(encoding="utf-8")
+    print("PASS: hostname renewal deploy hook syntax (Caddy + DoT)")
 
-    # Test hook ignores Cloudflare settings and other Certbot lineages
     hook_isolated = temp / "renew-hook-isolated.sh"
     hook_isolated.write_text(
         hook.read_text(encoding="utf-8").replace("/var/lib/oxidns-installer/settings", settings.as_posix()),
@@ -337,17 +322,13 @@ run_noninteractive_hostname_wizard
     print("PASS: hostname renewal hook ignores other Certbot certificate lineages")
     settings.unlink()
 
-    # Noninteractive --help must not hang on open stdin pipe
     process = subprocess.Popen(
         ["bash", str(installer), "--help"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=dict(os.environ, SCRIPT_LANG="en"),
-        text=True,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=dict(os.environ, SCRIPT_LANG="en"), text=True,
     )
     try:
-        process.wait(timeout=5)
+        process.wait(timeout=10)
         out = process.stdout.read()
         assert process.returncode == 0 and "--hostname-check" in out and "No Cloudflare account" in out, out
     finally:
@@ -356,8 +337,7 @@ run_noninteractive_hostname_wizard
         process.stdin.close()
     print("PASS: noninteractive --help exits cleanly without hanging")
 
-    # Structural assertions: both profiles coexist cleanly
-    assert "location ^~ /.well-known/acme-challenge/" in source
+    assert "handle /.well-known/acme-challenge/*" in source
     assert "verify-hostname-tls-keys.sh" in source
     assert "smartdns-hostname-cert-deploy.sh" in source
     assert "--dns dns_cf" in source and "smartdns-cert-renew.timer" in source

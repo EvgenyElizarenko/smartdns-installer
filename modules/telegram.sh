@@ -50,7 +50,7 @@ tgbot_deploy_code() {
 
     cat > "${tmp_ctl}" <<'EOF_SMARTDNS_TGBOT_CTL_PY'
 #!/usr/bin/env python3
-"""Privileged on-demand backend for SmartDNS Telegram Bot (v4.0.2-stealth).
+"""Privileged on-demand backend for SmartDNS Telegram Bot (v5.0.0-stealth).
 Invoked via systemd socket activation (smartdns-tg-ctl.socket).
 Zero third-party dependencies (Python 3 stdlib only). No shell=True, no eval.
 """
@@ -1428,7 +1428,7 @@ EOF_SMARTDNS_TGBOT_CTL_PY
 
     cat > "${tmp_bot}" <<'EOF_SMARTDNS_TGBOT_BOT_PY'
 #!/usr/bin/env python3
-"""Unprivileged Telegram Bot daemon for SmartDNS (v4.0.2-stealth).
+"""Unprivileged Telegram Bot daemon for SmartDNS (v5.0.0-stealth).
 Runs as smartdns-tgbot with NoNewPrivileges=true.
 Uses HTTPS long polling (0 open inbound ports) and communicates with root ctl.py
 exclusively via the local Unix socket /run/smartdns-tg-ctl/ctl.sock.

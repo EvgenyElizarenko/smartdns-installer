@@ -1,14 +1,14 @@
-name: Bash Syntax & ShellCheck
+name: Bash Syntax, ShellCheck & Integrity
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "dev/v5.0.0-stealth" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "dev/v5.0.0-stealth" ]
 
 jobs:
   lint:
-    name: Validate Bash Script
+    name: Validate Modular Bash, Manifest & Tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -16,16 +16,24 @@ jobs:
 
       - name: Check Linux LF line endings
         run: |
-          if grep -q $'\r' smartdns-installer.sh; then
-            echo "ERROR: CRLF line endings detected in smartdns-installer.sh"
+          if grep -rnI $'\r' install.sh smartdns-installer.sh core/ modules/ scripts/ tests/ SHA256SUMS .gitattributes; then
+            echo "ERROR: CRLF line endings detected"
             exit 1
           fi
 
       - name: Run Bash syntax check (bash -n)
-        run: bash -n smartdns-installer.sh
+        run: |
+          for f in install.sh smartdns-installer.sh core/*.sh modules/*.sh scripts/*.sh; do
+            bash -n "$f"
+          done
 
       - name: Run ShellCheck static analysis
-        run: shellcheck -S warning -e SC1090,SC2034,SC2154 smartdns-installer.sh
+        run: |
+          shellcheck -x -S warning -e SC1090,SC2034,SC2154 install.sh smartdns-installer.sh core/*.sh modules/*.sh scripts/*.sh
+
+      - name: Verify embedded manifest and SHA256SUMS
+        run: |
+          bash scripts/sync-manifest.sh --check
 
       - name: Run Python automated test suites
         run: |
@@ -34,3 +42,5 @@ jobs:
           python3 tests/test_telegram_bot.py
           python3 tests/test_hostname_profile.py
           python3 tests/test_nspawn_second_ip.py
+          python3 tests/test_loader_integrity.py
+          python3 tests/test_caddy_migration.py
