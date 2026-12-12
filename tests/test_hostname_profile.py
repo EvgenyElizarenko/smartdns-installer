@@ -52,6 +52,8 @@ if v30_baseline.exists():
             )
             assert pinned_snip in cur_fn, "issue_wildcard_certificate must enforce pinned ACME_SH_SHA256"
             cur_fn = cur_fn.replace(pinned_snip, legacy_snip, 1)
+            cur_fn = cur_fn.replace('pushd "${tmp_acme}"/acme.sh-* >/dev/null || return 1', 'pushd "${tmp_acme}"/acme.sh-* >/dev/null', 1)
+            cur_fn = cur_fn.replace('popd >/dev/null || return 1', 'popd >/dev/null', 1)
         elif fn == "configure_cert_auto_renewal":
             caddy_reload_snip = r'''CADDY_BIN="$(systemctl show -p ExecStart --value caddy.service 2>/dev/null | sed -nE 's/.*path=([^ ;]+).*/\1/p')"
 [[ -n "${CADDY_BIN}" && -x "${CADDY_BIN}" ]] || CADDY_BIN="$(command -v caddy 2>/dev/null || echo /usr/bin/caddy)"

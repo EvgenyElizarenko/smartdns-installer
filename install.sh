@@ -67,7 +67,7 @@ declare -rA _SMARTDNS_MANIFEST_SHA256=(
     ["modules/maintenance.sh"]="5663da9cdb0924850defce5260ed0c226cba94ba23989c8272fe703e9bd73905"
     ["modules/nspawn.sh"]="82d0b04846a09c41c78cd17c025c5fe95c00c001a0a9d17a379b11f566f53598"
     ["modules/telegram.sh"]="e25737706cc10b0bc623ad273edbc22d95287589fdb59258c0d4735d29d1a92a"
-    ["modules/tls.sh"]="2a086f14cb8b86d4dff4e68f825659e3fc51616ec4bb33645dd9ef6e3188e181"
+    ["modules/tls.sh"]="28f9712db173901c2988886c3c359d2fc0ed76d6c60c0ee63920223355ed6c41"
     ["modules/uninstall.sh"]="0b5a4f51c54a99ca5c44263428ab3405bbcf7696edd7d712aac6f3edf2677ccf"
     ["modules/xray.sh"]="0565ee49c9021b0579e26001e672b71a4258052a5866db4f2327478800a82e4a"
 )

@@ -978,9 +978,9 @@ issue_wildcard_certificate() {
             exit 1
         fi
         tar -xzf "${tmp_acme}/acme.tar.gz" -C "${tmp_acme}"
-        pushd "${tmp_acme}"/acme.sh-* >/dev/null
+        pushd "${tmp_acme}"/acme.sh-* >/dev/null || return 1
         ./acme.sh --install --home /root/.acme.sh --accountemail "${ACME_EMAIL}" --nocron >/dev/null
-        popd >/dev/null
+        popd >/dev/null || return 1
         rm -rf "${tmp_acme}"
     fi
 
