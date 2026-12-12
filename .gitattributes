@@ -1,3 +1,7 @@
-# Принудительно сохранять Linux-переносы строк (LF) для Bash-скриптов
+# Принудительно сохранять Linux-переносы строк (LF) для скриптов, манифестов и тестов
 * text=auto
 *.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+SHA256SUMS text eol=lf

@@ -48,7 +48,15 @@ SMARTDNS_STAGE_DIR=""
 
 # BEGIN_SMARTDNS_MANIFEST
 declare -rA _SMARTDNS_MANIFEST_SHA256=(
+    ["core/backup.sh"]="91f156a44eddeb518ecf7d555bf5b7fa9ff9a1e0e5f4a804634fc4e3a073458e"
+    ["core/common.sh"]="e9c3ea58d0379263f6a28e995b020f9c80d6fa71c5abfd1fcd59a72acc88c028"
+    ["core/constants.sh"]="abb99554ccc00265f4a0325b82e193fe3aa02ed5a0729fbf220f824efee4e554"
     ["core/github.sh"]="74e764254fd5c05b2631c0f65388aff6adddf872778892fd0043bca710a69331"
+    ["core/i18n.sh"]="b694fd770d472c9b571e0bc72e37286938e56c8aad3f03b17c2a4086cb662013"
+    ["core/logging.sh"]="32ec23649e997d2fc17ba15a19ace8fdeb491c8be6338bf0e0f2846b2a3cbaf7"
+    ["core/rollback.sh"]="78bd4de17c5da2b9ef4d0e224221a5b1da78ca451708d49af4ec38cb2adedc52"
+    ["core/system.sh"]="b3b1b36a13bba51d5451cd3d36e10a93696615df01f553bd13f0aaa1e397c3fd"
+    ["core/validation.sh"]="6078947a8762257baf13d42f0b040a0badac0fc913b5f0d54ada6e0f33eed336"
 )
 # END_SMARTDNS_MANIFEST
 
