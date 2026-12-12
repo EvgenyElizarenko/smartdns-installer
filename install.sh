@@ -52,7 +52,7 @@ declare -rA _SMARTDNS_MANIFEST_SHA256=(
     ["core/common.sh"]="e9c3ea58d0379263f6a28e995b020f9c80d6fa71c5abfd1fcd59a72acc88c028"
     ["core/constants.sh"]="e9f1870748613b02d1f6e44745f506ceb9076eb7549c605f0bc9282b4b64cf6e"
     ["core/github.sh"]="74e764254fd5c05b2631c0f65388aff6adddf872778892fd0043bca710a69331"
-    ["core/i18n.sh"]="c303924e6b5be14f994b63e76f9a7ed7fb82160a78360542af907821c51572e9"
+    ["core/i18n.sh"]="fd3689b1f8762c8cbcb9c5e9b2e6c24fb07537dc1cd127335e68d22ba17fc97c"
     ["core/logging.sh"]="32ec23649e997d2fc17ba15a19ace8fdeb491c8be6338bf0e0f2846b2a3cbaf7"
     ["core/rollback.sh"]="d100280828ceba6e733c0e22207c2b8b1208441826f4b8ca6ff361f7f4b4d1d1"
     ["core/system.sh"]="c45d6d84e80441d31ebc29c4ad19832d026757b627d84551daf86626402a957d"
@@ -64,8 +64,8 @@ declare -rA _SMARTDNS_MANIFEST_SHA256=(
     ["modules/domains.sh"]="869c222a3346f8faf9f43a6c7c2cd5f39940f323061680b84267d219c0fd230a"
     ["modules/firewall.sh"]="74d022fcc36cea548ef86548545c33b00a74e57a98e53b09d28a8d055b563a8a"
     ["modules/init_server.sh"]="edf3748a05262cb34df8e509574c1e40dbf90d67947f4c0a5f27e10c8a93eee7"
-    ["modules/maintenance.sh"]="83310645e5195c4982993df82ce459b8ff19c1ce9afcfe6cef2c93a0cabaa12f"
-    ["modules/nspawn.sh"]="027489c893062c164e3d702c1e7c51b6c49bc5167a89811ad936511da1f9057a"
+    ["modules/maintenance.sh"]="5663da9cdb0924850defce5260ed0c226cba94ba23989c8272fe703e9bd73905"
+    ["modules/nspawn.sh"]="82d0b04846a09c41c78cd17c025c5fe95c00c001a0a9d17a379b11f566f53598"
     ["modules/telegram.sh"]="bd0219304a48359435f329cac700c4446bfbe7d6ce50f2f964d3e28499a8d19f"
     ["modules/tls.sh"]="2a086f14cb8b86d4dff4e68f825659e3fc51616ec4bb33645dd9ef6e3188e181"
     ["modules/uninstall.sh"]="2b42b73c2078ebed1ca58bf8d74b715ce543188decbbc83f6ec142229b6727dd"
@@ -80,9 +80,9 @@ declare -rA _SMARTDNS_MODULE_DEPS=(
     ["core/i18n.sh"]="core/constants.sh"
     ["core/logging.sh"]="core/constants.sh core/i18n.sh"
     ["core/common.sh"]="core/constants.sh core/i18n.sh core/logging.sh"
-    ["core/system.sh"]="core/constants.sh core/i18n.sh core/logging.sh core/common.sh core/backup.sh"
-    ["core/validation.sh"]="core/constants.sh core/i18n.sh core/logging.sh core/common.sh"
     ["core/backup.sh"]="core/constants.sh core/i18n.sh core/logging.sh core/common.sh"
+    ["core/validation.sh"]="core/constants.sh core/i18n.sh core/logging.sh core/common.sh"
+    ["core/system.sh"]="core/constants.sh core/i18n.sh core/logging.sh core/common.sh core/backup.sh"
     ["core/rollback.sh"]="core/constants.sh core/i18n.sh core/logging.sh core/common.sh core/backup.sh core/validation.sh"
     ["modules/init_server.sh"]="core/system.sh core/backup.sh"
     ["modules/domains.sh"]="core/system.sh core/backup.sh"
@@ -91,12 +91,12 @@ declare -rA _SMARTDNS_MODULE_DEPS=(
     ["modules/dns_adguardhome.sh"]="core/system.sh core/backup.sh core/validation.sh modules/domains.sh"
     ["modules/xray.sh"]="core/system.sh core/backup.sh modules/domains.sh"
     ["modules/cover_site.sh"]="core/system.sh core/backup.sh"
-    ["modules/caddy.sh"]="core/system.sh core/backup.sh core/validation.sh modules/cover_site.sh modules/tls.sh"
+    ["modules/caddy.sh"]="core/system.sh core/backup.sh core/validation.sh modules/cover_site.sh"
     ["modules/firewall.sh"]="core/system.sh core/backup.sh modules/caddy.sh"
-    ["modules/maintenance.sh"]="core/system.sh core/backup.sh core/rollback.sh core/validation.sh modules/domains.sh modules/tls.sh modules/dns_oxidns.sh modules/dns_adguardhome.sh modules/xray.sh modules/cover_site.sh modules/caddy.sh modules/firewall.sh"
+    ["modules/maintenance.sh"]="core/system.sh core/backup.sh core/rollback.sh core/validation.sh modules/domains.sh modules/tls.sh modules/xray.sh modules/cover_site.sh modules/caddy.sh modules/firewall.sh"
     ["modules/uninstall.sh"]="core/system.sh core/backup.sh modules/caddy.sh modules/firewall.sh"
     ["modules/nspawn.sh"]="core/system.sh core/backup.sh core/validation.sh"
-    ["modules/telegram.sh"]="core/system.sh core/validation.sh modules/caddy.sh"
+    ["modules/telegram.sh"]="core/system.sh core/validation.sh"
 )
 
 # Базовый список файлов ядра, загружаемый на Этапе 2 подготовки
@@ -513,6 +513,604 @@ _sd_main_bootstrap() {
 
     _sd_bootstrap_print_usage
     return 0
+}
+
+
+# ==============================================================================
+# Interactive Launcher Menu & On-Demand Module CLI Dispatcher
+# ==============================================================================
+
+print_help() {
+    printf_tr "M_0273"
+    printf '\nModular loader options:\n'
+    printf '  --version                  Show installer version and active Git ref\n'
+    printf '  --ref <ref>                Pin GitHub ref (dev/v5.0.0-stealth, main, vX.Y.Z, or 40-char SHA)\n'
+    printf '  --verify-cache             Verify SHA-256 integrity of cached core/modules\n'
+    printf '  --self-update              Atomically update install.sh from pinned GitHub ref\n'
+}
+
+run_launcher_exec() {
+    local rc=0
+    (
+        export SCRIPT_LANG="${SCRIPT_LANG:-ru}"
+        export LANGUAGE_SELECTED=1
+        export SKIP_INITIAL_SETUP_IN_INSTALL="${SKIP_INITIAL_SETUP_IN_INSTALL:-0}"
+        smartdns_dispatch_main "$@"
+    ) || rc=$?
+    if [[ -t 0 ]]; then
+        printf '\n'
+        local _pause=""
+        read -r -p "$( [[ "${SCRIPT_LANG:-ru}" == "en" ]] && printf 'Press Enter to return to menu...' || printf 'Нажмите Enter для возврата в меню...' )" _pause || return 1
+    fi
+    return "${rc}"
+}
+
+run_launcher_switch_engine_submenu() {
+    printf '\n  1) OxiDNS\n  2) AdGuardHome\n  0) %s\n' "$( [[ "${SCRIPT_LANG:-ru}" == "en" ]] && printf 'Back' || printf 'Назад' )"
+    local c=""
+    read_tr "M_0511" c
+    [[ "${LAST_READ_EOF}" -eq 1 ]] && return 1
+    case "${c}" in
+        1) run_launcher_exec --switch-engine oxidns || true ;;
+        2) run_launcher_exec --switch-engine adguardhome || true ;;
+    esac
+}
+
+run_launcher_whitelist_submenu() {
+    printf '\n  1) --whitelist-status\n  2) --whitelist-toggle on\n  3) --whitelist-toggle off\n  4) --whitelist-mode shared\n  5) --whitelist-mode separate\n  6) --whitelist-add <IP>\n  7) --whitelist-remove <IP>\n  8) --whitelist-flush\n  0) %s\n' "$( [[ "${SCRIPT_LANG:-ru}" == "en" ]] && printf 'Back' || printf 'Назад' )"
+    local c="" ip=""
+    read_tr "M_0511" c
+    [[ "${LAST_READ_EOF}" -eq 1 ]] && return 1
+    case "${c}" in
+        1) run_launcher_exec --whitelist-status || true ;;
+        2) run_launcher_exec --whitelist-toggle on || true ;;
+        3) run_launcher_exec --whitelist-toggle off || true ;;
+        4) run_launcher_exec --whitelist-mode shared || true ;;
+        5) run_launcher_exec --whitelist-mode separate || true ;;
+        6) read -r -p "IP: " ip && [[ -n "${ip}" ]] && run_launcher_exec --whitelist-add "${ip}" || true ;;
+        7) read -r -p "IP: " ip && [[ -n "${ip}" ]] && run_launcher_exec --whitelist-remove "${ip}" || true ;;
+        8) run_launcher_exec --whitelist-flush || true ;;
+    esac
+}
+
+run_launcher_rollback_submenu() {
+    local bdir=""
+    read -r -p "$( [[ "${SCRIPT_LANG:-ru}" == "en" ]] && printf 'Backup path (Enter for latest): ' || printf 'Путь к бэкапу (Enter — последний): ' )" bdir || return 1
+    if [[ -n "${bdir}" ]]; then
+        run_launcher_exec --rollback "${bdir}" || true
+    else
+        run_launcher_exec --rollback || true
+    fi
+}
+
+run_launcher_tgbot_submenu() {
+    printf '\n  1) --install-telegram-bot\n  2) --telegram-bot-config\n  3) --telegram-bot-check\n  4) --telegram-bot-status\n  5) --telegram-bot-start\n  6) --telegram-bot-stop\n  7) --telegram-bot-restart\n  8) --telegram-bot-remove\n  0) %s\n' "$( [[ "${SCRIPT_LANG:-ru}" == "en" ]] && printf 'Back' || printf 'Назад' )"
+    local c=""
+    read_tr "M_0511" c
+    [[ "${LAST_READ_EOF}" -eq 1 ]] && return 1
+    case "${c}" in
+        1) run_launcher_exec --install-telegram-bot || true ;;
+        2) run_launcher_exec --telegram-bot-config || true ;;
+        3) run_launcher_exec --telegram-bot-check || true ;;
+        4) run_launcher_exec --telegram-bot-status || true ;;
+        5) run_launcher_exec --telegram-bot-start || true ;;
+        6) run_launcher_exec --telegram-bot-stop || true ;;
+        7) run_launcher_exec --telegram-bot-restart || true ;;
+        8) run_launcher_exec --telegram-bot-remove || true ;;
+    esac
+}
+
+run_main_launcher_menu() {
+    while true; do
+        if [[ "${SCRIPT_LANG:-ru}" == "en" ]]; then
+            cat <<MENU_EN
+
+==============================================================================
+  UNIFIED SMARTDNS INSTALLER (v${INSTALLER_VERSION}, Caddy Modular Edition)
+==============================================================================
+  Setup & Installation:
+    [ 1] Initial server setup & SSH hardening             (--initial-setup)
+    [ 2] Install SmartDNS + SNI Proxy on dedicated server (--install)
+    [ 3] Install SmartDNS + SNI Proxy on dual-IP server   (--install-on-second-IP)
+
+  Diagnostics & Maintenance:
+    [ 4] Service status & DoT whitelist                   (--status)
+    [ 5] Run full verification test suite                 (--test)
+    [ 6] Server preflight check                           (--preflight)
+    [ 7] Dual-IP systemd-nspawn audit (read-only)         (--preflight-second-IP)
+    [ 8] Provider Hostname check (read-only)              (--hostname-check)
+    [ 9] Update binaries, rules & TLS renewal             (--update)
+
+  Configuration Management:
+    [10] Manage proxied domain groups                     (--domain-groups)
+    [11] Switch DNS backend (OxiDNS/AdGuard)              (--switch-engine)
+    [12] Manage DoT IP-whitelist                          (--whitelist-*)
+    [13] Sync server IP & Cloudflare DNS                  (--sync-ip)
+    [14] Change root domain & certificate                 (--change-domain)
+    [15] Regenerate procedural Cover Site                 (--regenerate-cover)
+
+  Backup & Removal:
+    [16] Create full system backup                        (--backup)
+    [17] Rollback to a previous backup                    (--rollback)
+    [18] Selective / full uninstall                       (--uninstall)
+
+  Telegram Bot (Optional):
+    [19] Telegram Bot setup & management                  (--install-telegram-bot)
+
+    [ 0] Exit
+==============================================================================
+MENU_EN
+        else
+            cat <<MENU_RU
+
+==============================================================================
+  УСТАНОВЩИК UNIFIED SMARTDNS (v${INSTALLER_VERSION}, Caddy Modular Edition)
+==============================================================================
+  Настройка и установка:
+    [ 1] Начальная настройка сервера и SSH                        (--initial-setup)
+    [ 2] Установка SmartDNS + SNI Proxy на выделенный сервер      (--install)
+    [ 3] Установка SmartDNS + SNI Proxy на сервер с 2мя IP        (--install-on-second-IP)
+
+  Диагностика и обслуживание:
+    [ 4] Статус служб и DoT whitelist                             (--status)
+    [ 5] Комплексное тестирование стека                           (--test)
+    [ 6] Предварительная проверка сервера                         (--preflight)
+    [ 7] Аудит установки на сервер с 2мя IP (только чтение)       (--preflight-second-IP)
+    [ 8] Проверка Provider Hostname (только чтение)               (--hostname-check)
+    [ 9] Обновление компонентов, правил и TLS                     (--update)
+
+  Управление конфигурацией:
+    [10] Группы проксируемых доменов и импорт                     (--domain-groups)
+    [11] Переключение DNS backend                                 (--switch-engine)
+    [12] Управление DoT IP-whitelist                              (--whitelist-*)
+    [13] Синхронизация IP и Cloudflare DNS                        (--sync-ip)
+    [14] Смена корневого домена и сертификата                     (--change-domain)
+    [15] Перегенерация сайта-заглушки                             (--regenerate-cover)
+
+  Резервные копии и удаление:
+    [16] Создать резервную копию                                  (--backup)
+    [17] Откат к резервной копии                                  (--rollback)
+    [18] Выборочное / полное удаление                             (--uninstall)
+
+  Telegram-бот (опционально):
+    [19] Установка и управление Telegram-ботом                    (--install-telegram-bot)
+
+    [ 0] Выход
+==============================================================================
+MENU_RU
+        fi
+
+        local menu_choice=""
+        read_tr "M_0511" menu_choice
+        if [[ "${LAST_READ_EOF}" -eq 1 ]]; then
+            return 0
+        fi
+        menu_choice="${menu_choice//$'\r'/}"
+        menu_choice="${menu_choice#"${menu_choice%%[![:space:]]*}"}"
+        menu_choice="${menu_choice%"${menu_choice##*[![:space:]]}"}"
+
+        case "${menu_choice}" in
+            "") continue ;;
+            1)  run_launcher_exec --initial-setup || true ;;
+            2)
+                SKIP_INITIAL_SETUP_IN_INSTALL=1
+                run_launcher_exec --install || true
+                ;;
+            3)  run_launcher_exec --install-on-second-IP || true ;;
+            4)  run_launcher_exec --status || true ;;
+            5)  run_launcher_exec --test || true ;;
+            6)  run_launcher_exec --preflight || true ;;
+            7)  run_launcher_exec --preflight-second-IP || true ;;
+            8)  run_launcher_exec --hostname-check || true ;;
+            9)  run_launcher_exec --update || true ;;
+            10) run_launcher_exec --domain-groups || true ;;
+            11) run_launcher_switch_engine_submenu || true ;;
+            12) run_launcher_whitelist_submenu || true ;;
+            13) run_launcher_exec --sync-ip || true ;;
+            14) run_launcher_exec --change-domain || true ;;
+            15) run_launcher_exec --regenerate-cover || true ;;
+            16) run_launcher_exec --backup || true ;;
+            17) run_launcher_rollback_submenu || true ;;
+            18) run_launcher_exec --uninstall || true ;;
+            19) run_launcher_tgbot_submenu || true ;;
+            0|q|Q)
+                printf_tr "M_0513"
+                return 0
+                ;;
+            *)
+                printf_tr "M_0512"
+                ;;
+        esac
+    done
+}
+
+smartdns_dispatch_main() {
+    local -a parsed_args=()
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --profile)
+                if [[ $# -lt 2 ]]; then
+                    printf_err_tr "HN_PROFILE_BAD" ""
+                    exit 1
+                fi
+                INSTALL_PROFILE="${2,,}"
+                if [[ "${INSTALL_PROFILE}" != "cloudflare" && "${INSTALL_PROFILE}" != "hostname" ]]; then
+                    printf_err_tr "HN_PROFILE_BAD" "${INSTALL_PROFILE}"
+                    exit 1
+                fi
+                shift 2
+                ;;
+            --profile=*)
+                INSTALL_PROFILE="${1#--profile=}"
+                INSTALL_PROFILE="${INSTALL_PROFILE,,}"
+                if [[ "${INSTALL_PROFILE}" != "cloudflare" && "${INSTALL_PROFILE}" != "hostname" ]]; then
+                    printf_err_tr "HN_PROFILE_BAD" "${INSTALL_PROFILE}"
+                    exit 1
+                fi
+                shift
+                ;;
+            --target)
+                if [[ $# -lt 2 ]]; then
+                    printf_err_tr "NS_01" ""
+                    exit 1
+                fi
+                EXEC_TARGET="${2,,}"
+                if [[ "${EXEC_TARGET}" != "auto" && "${EXEC_TARGET}" != "host" && "${EXEC_TARGET}" != "container" ]]; then
+                    printf_err_tr "NS_01" "${EXEC_TARGET}"
+                    exit 1
+                fi
+                shift 2
+                ;;
+            --target=*)
+                EXEC_TARGET="${1#--target=}"
+                EXEC_TARGET="${EXEC_TARGET,,}"
+                if [[ "${EXEC_TARGET}" != "auto" && "${EXEC_TARGET}" != "host" && "${EXEC_TARGET}" != "container" ]]; then
+                    printf_err_tr "NS_01" "${EXEC_TARGET}"
+                    exit 1
+                fi
+                shift
+                ;;
+            --second-ip)
+                if [[ $# -lt 2 || -z "$2" ]]; then
+                    printf_err_tr "NS_02"
+                    exit 1
+                fi
+                SECOND_IP_ARG="$2"
+                shift 2
+                ;;
+            --second-ip=*)
+                SECOND_IP_ARG="${1#--second-ip=}"
+                if [[ -z "${SECOND_IP_ARG}" ]]; then
+                    printf_err_tr "NS_02"
+                    exit 1
+                fi
+                shift
+                ;;
+            --second-ipv6)
+                if [[ $# -lt 2 ]]; then
+                    printf_err_tr "NS_03"
+                    exit 1
+                fi
+                SECOND_IPV6_ARG="$2"
+                shift 2
+                ;;
+            --second-ipv6=*)
+                SECOND_IPV6_ARG="${1#--second-ipv6=}"
+                shift
+                ;;
+            *)
+                parsed_args+=("$1")
+                shift
+                ;;
+        esac
+    done
+    set -- "${parsed_args[@]}"
+
+    if [[ $# -eq 0 && -t 0 ]]; then
+        select_interface_language
+        run_main_launcher_menu
+        return 0
+    fi
+    select_interface_language
+    if [[ $# -eq 0 ]]; then
+        print_help
+        exit 0
+    fi
+
+    # Ленивая маршрутизация в systemd-nspawn: модуль nspawn.sh НЕ загружается на обычных серверах без контейнера
+    if [[ "${CONTAINER_MODE:-0}" != "1" ]] \
+        && [[ "${EXEC_TARGET}" == "container" || -f "${NSPAWN_ENV_FILE}" || -d "${NSPAWN_MACHINE_DIR}" ]]; then
+        case "$1" in
+            --status|--test|--update|--domain-groups|--switch-engine|--sync-ip|--change-domain|--regenerate-cover|--backup|--rollback|--uninstall|--whitelist-status|--whitelist-toggle|--whitelist-mode|--whitelist-add|--whitelist-remove|--whitelist-flush|--install-telegram-bot|--telegram-bot-config|--telegram-bot-check|--telegram-bot-status|--telegram-bot-start|--telegram-bot-stop|--telegram-bot-restart|--telegram-bot-remove)
+                smartdns_load_modules "modules/nspawn.sh" || exit 1
+                local resolved_target="" tgt_rc=0
+                resolved_target="$(nspawn_resolve_maintenance_target)" || tgt_rc=$?
+                if [[ "${tgt_rc}" -eq 2 ]]; then
+                    exit 0
+                elif [[ "${tgt_rc}" -ne 0 ]]; then
+                    exit "${tgt_rc}"
+                fi
+                if [[ "${resolved_target}" == "container" ]]; then
+                    check_root
+                    case "$1" in
+                        --update)
+                            acquire_lock
+                            init_logging
+                            nspawn_update_container || exit 1
+                            ;;
+                        --uninstall)
+                            acquire_lock
+                            init_logging
+                            nspawn_uninstall_container || exit 1
+                            ;;
+                        --status)
+                            /usr/local/bin/smartdns-nspawn-host-net.sh status || true
+                            printf '\n'
+                            nspawn_exec_in_container "$@" || exit 1
+                            ;;
+                        *)
+                            nspawn_exec_in_container "$@" || exit 1
+                            ;;
+                    esac
+                    return 0
+                fi
+                ;;
+        esac
+    fi
+
+    case "$1" in
+        --hostname-check)
+            INSTALL_PROFILE="hostname"
+            ;;
+        --update|--sync-ip|--switch-engine|--regenerate-cover|--test)
+            smartdns_load_modules "modules/tls.sh" || exit 1
+            detect_install_profile_from_context || exit 1
+            if is_hostname_profile; then
+                initialize_hostname_profile || exit 1
+            fi
+            ;;
+    esac
+
+    case "$1" in
+        --help|-h)
+            ACTION_MODE="help"
+            print_help
+            ;;
+        --hostname-check)
+            ACTION_MODE="preflight"
+            check_root
+            smartdns_load_modules "modules/tls.sh" || exit 1
+            initialize_hostname_profile || exit 1
+            run_hostname_check || exit 1
+            ;;
+        --preflight)
+            ACTION_MODE="preflight"
+            check_root
+            run_preflight
+            ;;
+        --preflight-second-IP|--preflight-second-ip)
+            ACTION_MODE="preflight"
+            check_root
+            smartdns_load_modules "modules/nspawn.sh" || exit 1
+            run_preflight_second_ip 1 || exit 1
+            ;;
+        --install-on-second-IP|--install-on-second-ip)
+            ACTION_MODE="install"
+            check_root
+            acquire_lock
+            smartdns_load_modules "modules/nspawn.sh" || exit 1
+            run_install_on_second_ip || exit 1
+            ;;
+        --initial-setup)
+            check_root
+            acquire_lock
+            smartdns_load_modules "modules/init_server.sh" || exit 1
+            detect_environment
+            validate_os_and_resources
+            init_logging
+            init_reboot_lock "enforce"
+            run_initial_server_setup "standalone"
+            ;;
+        --install)
+            ACTION_MODE="install"
+            check_root
+            acquire_lock
+            smartdns_load_modules "modules/maintenance.sh" || exit 1
+            run_install
+            ;;
+        --switch-engine)
+            ACTION_MODE="switch-engine"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/maintenance.sh" || exit 1
+            run_switch_engine "${2:-}"
+            ;;
+        --sync-ip)
+            ACTION_MODE="sync-ip"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/maintenance.sh" || exit 1
+            run_sync_ip
+            ;;
+        --change-domain)
+            ACTION_MODE="change-domain"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/maintenance.sh" || exit 1
+            run_change_domain "${2:-}" || exit 1
+            ;;
+        --domain-groups)
+            ACTION_MODE="domain-groups"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/domains.sh" || exit 1
+            run_manage_domain_groups
+            ;;
+        --update)
+            ACTION_MODE="update"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/maintenance.sh" || exit 1
+            run_update
+            ;;
+        --regenerate-cover)
+            ACTION_MODE="regenerate-cover"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/maintenance.sh" || exit 1
+            run_regenerate_cover
+            ;;
+        --status)
+            ACTION_MODE="status"
+            check_root
+            smartdns_load_modules "modules/maintenance.sh" || exit 1
+            run_status
+            ;;
+        --test)
+            ACTION_MODE="test"
+            check_root
+            smartdns_load_modules "modules/maintenance.sh" || exit 1
+            run_test_suite
+            ;;
+        --backup)
+            ACTION_MODE="backup"
+            check_root
+            acquire_lock
+            init_logging
+            create_system_backup
+            ;;
+        --rollback)
+            ACTION_MODE="rollback"
+            check_root
+            acquire_lock
+            init_logging
+            perform_rollback "${2:-}"
+            ;;
+        --uninstall)
+            ACTION_MODE="uninstall"
+            check_root
+            acquire_lock
+            smartdns_load_modules "modules/uninstall.sh" || exit 1
+            run_uninstall
+            ;;
+        --whitelist-status)
+            ACTION_MODE="whitelist"
+            check_root
+            smartdns_load_modules "modules/firewall.sh" || exit 1
+            run_whitelist_status
+            ;;
+        --whitelist-toggle)
+            ACTION_MODE="whitelist"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/firewall.sh" || exit 1
+            run_whitelist_toggle "${2:-toggle}"
+            ;;
+        --whitelist-mode)
+            ACTION_MODE="whitelist"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/firewall.sh" || exit 1
+            run_whitelist_mode "${2:-}"
+            ;;
+        --whitelist-add)
+            ACTION_MODE="whitelist"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/firewall.sh" || exit 1
+            run_whitelist_add "${2:-}"
+            ;;
+        --whitelist-remove)
+            ACTION_MODE="whitelist"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/firewall.sh" || exit 1
+            run_whitelist_remove "${2:-}"
+            ;;
+        --whitelist-flush)
+            ACTION_MODE="whitelist"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/firewall.sh" || exit 1
+            run_whitelist_flush
+            ;;
+        --install-telegram-bot)
+            ACTION_MODE="telegram-bot"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/telegram.sh" || exit 1
+            run_install_telegram_bot || exit 1
+            ;;
+        --telegram-bot-config)
+            ACTION_MODE="telegram-bot"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/telegram.sh" || exit 1
+            run_telegram_bot_config || exit 1
+            ;;
+        --telegram-bot-check)
+            ACTION_MODE="telegram-bot"
+            check_root
+            smartdns_load_modules "modules/telegram.sh" || exit 1
+            run_telegram_bot_check || exit 1
+            ;;
+        --telegram-bot-status)
+            ACTION_MODE="telegram-bot"
+            check_root
+            smartdns_load_modules "modules/telegram.sh" || exit 1
+            run_telegram_bot_status || exit 1
+            ;;
+        --telegram-bot-start)
+            ACTION_MODE="telegram-bot"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/telegram.sh" || exit 1
+            run_telegram_bot_start || exit 1
+            ;;
+        --telegram-bot-stop)
+            ACTION_MODE="telegram-bot"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/telegram.sh" || exit 1
+            run_telegram_bot_stop || exit 1
+            ;;
+        --telegram-bot-restart)
+            ACTION_MODE="telegram-bot"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/telegram.sh" || exit 1
+            run_telegram_bot_restart || exit 1
+            ;;
+        --telegram-bot-remove)
+            ACTION_MODE="telegram-bot"
+            check_root
+            acquire_lock
+            init_logging
+            smartdns_load_modules "modules/telegram.sh" || exit 1
+            run_telegram_bot_remove || exit 1
+            ;;
+        *)
+            printf_err_tr "M_0274" "$1"
+            print_help
+            exit 1
+            ;;
+    esac
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

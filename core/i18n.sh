@@ -587,7 +587,7 @@ MSG_RU[M_0273]='Использование: ${SCRIPT_NAME} [РЕЖИМ]
   --whitelist-add IP               Добавить одиночный IPv4 или IPv6 адрес в whitelist на 86400 секунд
   --whitelist-remove IP            Удалить одиночный IPv4 или IPv6 адрес из whitelist
   --whitelist-flush                Полностью очистить список разрешённых IP-адресов'
-MSG_EN[M_0273]='Usage: sudo ./smartdns-installer-v3.1.0-stealth.sh <COMMAND>
+MSG_EN[M_0273]='Usage: sudo ./install.sh <COMMAND>
 
 Commands:
   --help, -h                       Show this help message and exit

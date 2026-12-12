@@ -779,6 +779,24 @@ nspawn_rollback_host() {
     fi
 }
 
+nspawn_sync_bundle_to_container() {
+    local c_dir="${NSPAWN_MACHINE_DIR}/usr/local/lib/smartdns-installer"
+    install -d -m 0750 "${c_dir}" "${c_dir}/core" "${c_dir}/modules" "${NSPAWN_MACHINE_DIR}/usr/local/sbin"
+    install -m 0750 "${SMARTDNS_SCRIPT_PATH}" "${c_dir}/install.sh"
+    if [[ -f "${SMARTDNS_ROOT}/SHA256SUMS" ]]; then
+        install -m 0640 "${SMARTDNS_ROOT}/SHA256SUMS" "${c_dir}/SHA256SUMS"
+    fi
+    local f
+    for f in "${SMARTDNS_ROOT}"/core/*.sh; do
+        [[ -f "${f}" ]] && install -m 0640 "${f}" "${c_dir}/core/$(basename -- "${f}")"
+    done
+    for f in "${SMARTDNS_ROOT}"/modules/*.sh; do
+        [[ -f "${f}" ]] && install -m 0640 "${f}" "${c_dir}/modules/$(basename -- "${f}")"
+    done
+    ln -sf /usr/local/lib/smartdns-installer/install.sh "${NSPAWN_MACHINE_DIR}/usr/local/sbin/install.sh"
+    ln -sf /usr/local/lib/smartdns-installer/install.sh "${NSPAWN_MACHINE_DIR}/usr/local/sbin/${SCRIPT_NAME}"
+}
+
 nspawn_exec_in_container() {
     if ! nspawn_is_installed; then
         printf_err_tr "NS_12" "${NSPAWN_CONTAINER_NAME}"
@@ -791,9 +809,9 @@ nspawn_exec_in_container() {
 
     # shellcheck disable=SC1090
     source "${NSPAWN_ENV_FILE}"
-    local c_script="/usr/local/sbin/${SCRIPT_NAME}"
+    local c_script="/usr/local/lib/smartdns-installer/install.sh"
     if [[ ! -x "${NSPAWN_MACHINE_DIR}${c_script}" ]]; then
-        install -m 0750 "${BASH_SOURCE[0]}" "${NSPAWN_MACHINE_DIR}${c_script}"
+        nspawn_sync_bundle_to_container
     fi
 
     local -a srun_args=(
@@ -816,7 +834,7 @@ nspawn_exec_in_container() {
         srun_args+=(--pty)
     fi
 
-    systemd-run "${srun_args[@]}" /usr/bin/env bash "${c_script}" "$@"
+    systemd-run "${srun_args[@]}" /usr/bin/env bash "${c_script}" --ref "${SMARTDNS_REMOTE_REF}" "$@"
 }
 
 nspawn_resolve_maintenance_target() {
@@ -873,7 +891,7 @@ nspawn_update_container() {
         return 1
     fi
     nspawn_create_host_backup
-    install -m 0750 "${BASH_SOURCE[0]}" "${NSPAWN_MACHINE_DIR}/usr/local/sbin/${SCRIPT_NAME}"
+    nspawn_sync_bundle_to_container
     nspawn_exec_in_container --update
 }
 
@@ -1116,7 +1134,7 @@ EOF_CNET_UNIT
 
     # Copy installer inside container (no persistent host filesystem bind mounts)
     install -d -m 0755 "${NSPAWN_MACHINE_DIR}/usr/local/sbin"
-    install -m 0750 "${BASH_SOURCE[0]}" "${NSPAWN_MACHINE_DIR}/usr/local/sbin/${SCRIPT_NAME}"
+    nspawn_sync_bundle_to_container
 
     # Write minimal-privilege systemd-nspawn configuration
     install -d -m 0755 /etc/systemd/nspawn
