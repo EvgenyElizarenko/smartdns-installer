@@ -2,7 +2,7 @@
 # SMARTDNS_MODULE_NAME=rollback
 # SMARTDNS_MODULE_API=1
 # SMARTDNS_MODULE_VERSION=5.0.0-stealth
-# Verified transactional rollback from system snapshots
+# Verified transactional rollback supporting both Caddy and legacy Nginx snapshots
 
 perform_rollback() {
     local target_backup="${1:-}"
@@ -28,10 +28,44 @@ perform_rollback() {
         fi
     fi
 
+    # Определяем целевой веб-сервер снимка (caddy или legacy nginx)
+    local target_ws=""
+    if [[ -f "${target_backup}/web_server.meta" ]]; then
+        target_ws="$(tr -d ' \r\n' < "${target_backup}/web_server.meta" 2>/dev/null || true)"
+    fi
+    if [[ "${target_ws}" != "caddy" && "${target_ws}" != "nginx" ]]; then
+        if [[ -f "${target_backup}/fs/etc/caddy/Caddyfile" ]]; then
+            target_ws="caddy"
+        elif [[ -f "${target_backup}/fs/etc/nginx/nginx.conf" ]]; then
+            target_ws="nginx"
+        else
+            target_ws="caddy"
+        fi
+    fi
+
+    # Освобождаем порты 80/443/9443/9444 от конфликтующего веб-сервера перед восстановлением
+    if [[ "${target_ws}" == "nginx" ]]; then
+        systemctl stop caddy.service 2>/dev/null || true
+        systemctl disable caddy.service 2>/dev/null || true
+    else
+        systemctl stop nginx.service 2>/dev/null || true
+    fi
+
     local restore_errors=0
     if [[ -d "${target_backup}/fs" ]]; then
         local b_path rel_path src_path dst_parent
-        for b_path in /etc/nginx /etc/xray /etc/oxidns /etc/adguardhome /etc/ufw                       /etc/sysctl.d/90-smartdns-keepalive.conf                       /etc/systemd/system/nginx.service.d                       /etc/letsencrypt/renewal-hooks/deploy/smartdns-hostname.sh                       "${CERT_DIR}" "${STATE_DIR}/settings" "${DNS_ASSETS_DIR}" "${IPSET_SAVE_FILE}"; do
+        for b_path in /etc/caddy /etc/nginx /etc/xray /etc/oxidns /etc/adguardhome /etc/ufw \
+                      /etc/sysctl.d/90-smartdns-keepalive.conf \
+                      /etc/logrotate.d/smartdns-stealth \
+                      /etc/systemd/system/caddy.service.d \
+                      /etc/systemd/system/nginx.service.d \
+                      /etc/letsencrypt/renewal-hooks/deploy/smartdns-hostname.sh \
+                      /usr/local/bin/doh-ipset-watcher.sh \
+                      /usr/local/bin/dot-ipset-watcher.sh \
+                      /usr/local/bin/smartdns-firewall-apply.sh \
+                      /usr/local/bin/smartdns-cert-deploy.sh \
+                      /usr/local/bin/smartdns-hostname-cert-deploy.sh \
+                      "${CERT_DIR}" "${STATE_DIR}/settings" "${DNS_ASSETS_DIR}" "${IPSET_SAVE_FILE}"; do
             rel_path="${b_path#/}"
             src_path="${target_backup}/fs/${rel_path}"
             if [[ -e "${src_path}" || -L "${src_path}" ]]; then
@@ -44,6 +78,7 @@ perform_rollback() {
             fi
         done
     fi
+
     if [[ -d "${target_backup}/systemd" ]]; then
         if ! cp -a "${target_backup}/systemd/." /etc/systemd/system/; then
             printf '[%s] [ERROR] Rollback failed to restore systemd units\n' "$(date -Is)" >> "${LOG_DIR}/rollback.log"
@@ -87,13 +122,33 @@ perform_rollback() {
 
     wait_for_dns_backend_ready "${restored_engine}" || true
 
-    for svc in nginx xray doh-ipset-watcher dot-ipset-watcher; do
+    if [[ "${target_ws}" == "nginx" ]]; then
+        if command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
+            systemctl enable nginx.service 2>/dev/null || true
+            systemctl restart nginx.service 2>/dev/null || true
+        else
+            printf '[%s] [ERROR] Rollback: nginx -t validation failed after restore\n' "$(date -Is)" >> "${LOG_DIR}/rollback.log"
+            restore_errors=$((restore_errors + 1))
+        fi
+    else
+        local caddy_bin
+        caddy_bin="$(command -v caddy 2>/dev/null || echo /usr/bin/caddy)"
+        if [[ -x "${caddy_bin}" ]] && "${caddy_bin}" validate --config "${CADDY_CONF_FILE}" --adapter caddyfile >/dev/null 2>&1; then
+            systemctl enable caddy.service 2>/dev/null || true
+            systemctl restart caddy.service 2>/dev/null || true
+        else
+            printf '[%s] [ERROR] Rollback: caddy validate failed after restore\n' "$(date -Is)" >> "${LOG_DIR}/rollback.log"
+            restore_errors=$((restore_errors + 1))
+        fi
+    fi
+
+    for svc in xray doh-ipset-watcher dot-ipset-watcher; do
         if systemctl list-unit-files "${svc}.service" >/dev/null 2>&1; then
             systemctl restart "${svc}" 2>/dev/null || true
         fi
     done
 
-    log_info_tr "rollback.log" "M_0087" "${target_backup}" "${restored_engine}"
+    log_info_tr "rollback.log" "M_0087" "${target_backup}" "${restored_engine} (${target_ws})"
     if [[ "${restore_errors}" -gt 0 ]]; then
         printf '[%s] [WARN] Rollback completed with %d restore error(s); inspect %s/rollback.log\n' "$(date -Is)" "${restore_errors}" "${LOG_DIR}" | tee -a "${LOG_DIR}/rollback.log" >&2
         return 1

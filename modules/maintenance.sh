@@ -523,6 +523,7 @@ run_install() {
 
     init_logging
     if [[ "${CONTAINER_MODE:-0}" != "1" ]]; then
+        smartdns_load_modules "modules/init_server.sh" || return 1
         init_reboot_lock "enforce"
         if [[ -t 0 && "${SKIP_INITIAL_SETUP_IN_INSTALL:-0}" -ne 1 ]]; then
             run_initial_server_setup "install"
@@ -550,8 +551,10 @@ run_install() {
     install_caddy_package
     install_xray_binary
     if [[ "${DNS_ENGINE}" == "oxidns" ]]; then
+        smartdns_load_modules "modules/dns_oxidns.sh" || return 1
         install_oxidns_binary
     else
+        smartdns_load_modules "modules/dns_adguardhome.sh" || return 1
         install_adguardhome_binary
     fi
     record_installed_versions
@@ -611,15 +614,34 @@ run_update() {
     # shellcheck disable=SC1091
     source "${SECRETS_FILE}"
 
+    local migrating_from_nginx=0
+    if caddy_detect_legacy_nginx; then
+        migrating_from_nginx=1
+        log_info "update.log" "Detected legacy Nginx installation — preparing transactional migration to official Caddy (>= 2.7.0) and native DoT."
+    fi
+
+    # Ленивая подгрузка только активного DNS-модуля
+    if [[ "${DNS_ENGINE}" == "oxidns" ]]; then
+        smartdns_load_modules "modules/dns_oxidns.sh" || return 1
+    else
+        smartdns_load_modules "modules/dns_adguardhome.sh" || return 1
+    fi
+
     create_system_backup
     TRANSACTION_ACTIVE=1
+
+    install_system_packages
+    install_caddy_package
     setup_users_and_dirs
     install_xray_binary
     if [[ "${DNS_ENGINE}" == "oxidns" ]]; then
+        smartdns_load_modules "modules/dns_oxidns.sh" || return 1
         install_oxidns_binary
     else
+        smartdns_load_modules "modules/dns_adguardhome.sh" || return 1
         install_adguardhome_binary
     fi
+
     if is_hostname_profile; then
         verify_provider_hostname_dns "${SERVER_IPV4}" "${SERVER_IPV6:-}"
         deploy_existing_hostname_certificate
@@ -627,6 +649,7 @@ run_update() {
         sync_cloudflare_dns_records "${SERVER_IPV4}" "${SERVER_IPV6:-}" || true
         configure_cert_auto_renewal
     fi
+
     install_domain_update_scripts
     configure_xray_base
     log_info_tr "update.log" "M_0374"
@@ -635,14 +658,50 @@ run_update() {
     /usr/local/bin/update-geohide-domains.sh
     configure_dns_engine
     generate_procedural_cover_site "${WEB_ROOT}" "0"
+
+    # Валидация нового Caddyfile и Xray ДО остановки legacy Nginx
     configure_caddy
+    caddy_validate_config "${CADDY_CONF_FILE}"
+    /usr/local/bin/xray run -test -confdir "${XRAY_CONF_DIR}" >/dev/null
+
     install_ipset_watchers
     configure_firewall_and_sysctl
-    record_installed_versions
-    systemctl restart "${DNS_ENGINE}" xray caddy doh-ipset-watcher dot-ipset-watcher
+
+    WEB_SERVER="caddy"
+    if grep -q '^WEB_SERVER=' "${SETTINGS_FILE}" 2>/dev/null; then
+        sed -i 's/^WEB_SERVER=.*/WEB_SERVER="caddy"/' "${SETTINGS_FILE}"
+    else
+        printf 'WEB_SERVER="caddy"
+' >> "${SETTINGS_FILE}"
+    fi
+
+    # Атомарное переключение портов 80/443 с Nginx на Caddy
+    if [[ "${migrating_from_nginx}" -eq 1 ]]; then
+        log_info "update.log" "Stopping legacy Nginx service for clean port 80/443 handoff to Caddy..."
+        systemctl stop nginx.service 2>/dev/null || true
+        systemctl disable nginx.service 2>/dev/null || true
+    fi
+
+    install_systemd_units
+
+    # Если установлен Telegram-бот — обновляем его код под Caddy без потери токена и конфига
+    if [[ -f /etc/systemd/system/smartdns-tgbot.service || -d "${TGBOT_LIB_DIR}" ]]; then
+        if smartdns_load_modules "modules/telegram.sh"; then
+            tgbot_deploy_code
+            systemctl restart smartdns-tgbot-ctl.service smartdns-tgbot.service 2>/dev/null || true
+            log_info "update.log" "Telegram Bot code updated for Caddy compatibility (token and config preserved)."
+        fi
+    fi
+
     wait_for_dns_backend_ready "${DNS_ENGINE}" || true
     verify_dns_backend_isolated
     run_test_suite
+
+    if [[ "${migrating_from_nginx}" -eq 1 ]]; then
+        caddy_cleanup_legacy_nginx_post_migration
+    fi
+
+    record_installed_versions
     record_full_install_manifest
     TRANSACTION_ACTIVE=0
     log_info_tr "update.log" "M_0267"
@@ -1057,7 +1116,7 @@ EOF
     if [[ "${show_sec:-N}" =~ ^[Yy]$ ]]; then
         cat "${secret_report_file}"
     fi
-    if [[ "${CONTAINER_MODE:-0}" != "1" ]]; then
+    if [[ "${CONTAINER_MODE:-0}" != "1" ]] && declare -F print_initial_setup_report_summary >/dev/null 2>&1; then
         print_initial_setup_report_summary
     fi
 }
@@ -1098,12 +1157,14 @@ run_switch_engine() {
     TRANSACTION_ACTIVE=1
 
     if [[ "${target_engine}" == "adguardhome" ]]; then
+        smartdns_load_modules "modules/dns_adguardhome.sh" || return 1
         if [[ ! -x /usr/local/bin/AdGuardHome ]]; then
             install_adguardhome_binary
         fi
         DNS_ENGINE="adguardhome"
         DNS_USER="adguard"
     else
+        smartdns_load_modules "modules/dns_oxidns.sh" || return 1
         if [[ ! -x /usr/local/bin/oxidns ]]; then
             install_oxidns_binary
         fi

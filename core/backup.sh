@@ -287,7 +287,7 @@ record_postinstall_packages_and_accounts() {
         while IFS= read -r pkg; do
             [[ -n "${pkg}" ]] || continue
             local pkg_comp="packages"
-            if [[ "${pkg}" == "nginx" ]]; then pkg_comp="nginx"; fi
+            if [[ "${pkg}" == "caddy" ]]; then pkg_comp="caddy"; elif [[ "${pkg}" == "nginx" ]]; then pkg_comp="nginx"; fi
             manifest_record "PACKAGE" "${pkg_comp}" "${pkg}" "apt-installed" "-"
         done < <(comm -13 "${INITIAL_BACKUP_DIR}/preinstall-packages.list" <(dpkg-query -W -f='${Package}\n' 2>/dev/null | sort -u) 2>/dev/null || true)
     fi
@@ -320,7 +320,8 @@ record_full_install_manifest() {
     init_install_manifest
 
     # Компоненты
-    if [[ -f /etc/nginx/nginx.conf ]]; then manifest_record "COMPONENT" "nginx" "nginx" "installed" "-"; fi
+    if [[ -f "${CADDY_CONF_FILE}" ]]; then manifest_record "COMPONENT" "caddy" "caddy" "installed" "-"; fi
+    if [[ -f /etc/systemd/system/nginx.service.d/hardening.conf ]]; then manifest_record "COMPONENT" "nginx" "nginx" "installed" "-"; fi
     if [[ -x /usr/local/bin/xray ]]; then manifest_record "COMPONENT" "xray" "xray" "installed" "-"; fi
     if [[ -x /usr/local/bin/oxidns || -f /etc/oxidns/config.yaml ]]; then manifest_record "COMPONENT" "oxidns" "oxidns" "installed" "-"; fi
     if [[ -x /usr/local/bin/AdGuardHome || -f /etc/adguardhome/AdGuardHome.yaml ]]; then manifest_record "COMPONENT" "adguardhome" "adguardhome" "installed" "-"; fi
@@ -332,11 +333,11 @@ record_full_install_manifest() {
     if [[ -f "${WEB_ROOT}/index.html" ]]; then manifest_record "COMPONENT" "cover-site" "cover-site" "installed" "-"; fi
     manifest_record "COMPONENT" "installer-core" "installer-core" "installed" "-"
 
-    # Nginx
-    for f in /etc/nginx/nginx.conf /etc/systemd/system/nginx.service.d/hardening.conf \
-             /etc/apt/keyrings/nginx-archive-keyring.gpg /etc/apt/sources.list.d/nginx-official.list \
-             /etc/apt/preferences.d/99nginx-official /var/log/nginx/doh-auth.log /var/log/nginx/dot-auth.log; do
-        if [[ -e "${f}" ]]; then manifest_record "FILE" "nginx" "${f}" "managed"; fi
+    # Caddy
+    for f in "${CADDY_CONF_FILE}" /etc/systemd/system/caddy.service.d/hardening.conf \
+             /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list \
+             /etc/apt/preferences.d/99caddy-official "${CADDY_DOH_AUTH_LOG}" "${CADDY_LOG_DIR}/access.log"; do
+        if [[ -e "${f}" ]]; then manifest_record "FILE" "caddy" "${f}" "managed"; fi
     done
 
     # Xray
@@ -451,7 +452,7 @@ record_full_install_manifest() {
     manifest_record "DIR" "installer-core" "${LOG_DIR}" "log-dir" "-"
 
     log_info_tr "installation.log" "M_0283" "${INSTALL_MANIFEST_FILE}"
-    if [[ -f "${WEB_AUTH_SNIPPET_FILE}" ]]; then manifest_record "CONFIG" "nginx" "${WEB_AUTH_SNIPPET_FILE}" "managed"; fi
+    if [[ -f "${WEB_AUTH_SNIPPET_FILE}" ]]; then manifest_record "CONFIG" "caddy" "${WEB_AUTH_SNIPPET_FILE}" "managed"; fi
     if [[ -f /etc/logrotate.d/smartdns-stealth ]]; then manifest_record "FILE" "installer-core" "/etc/logrotate.d/smartdns-stealth" "managed"; fi
 }
 
@@ -462,7 +463,14 @@ create_system_backup() {
     install -d -m 0755 "${CURRENT_BACKUP_DIR}/fs"
     log_info_tr "rollback.log" "M_0083" "${CURRENT_BACKUP_DIR}"
 
-    for path in /etc/nginx /etc/xray /etc/oxidns /etc/adguardhome /etc/ufw /etc/sysctl.d/90-smartdns-keepalive.conf /etc/systemd/system/nginx.service.d /etc/letsencrypt/renewal-hooks/deploy/smartdns-hostname.sh "${CERT_DIR}" "${STATE_DIR}/settings" "${DNS_ASSETS_DIR}" "${IPSET_SAVE_FILE}"; do
+    for path in /etc/caddy /etc/nginx /etc/xray /etc/oxidns /etc/adguardhome /etc/ufw \
+        /etc/sysctl.d/90-smartdns-keepalive.conf /etc/logrotate.d/smartdns-stealth \
+        /etc/systemd/system/caddy.service.d /etc/systemd/system/nginx.service.d \
+        /etc/letsencrypt/renewal-hooks/deploy/smartdns-hostname.sh \
+        /usr/local/bin/doh-ipset-watcher.sh /usr/local/bin/dot-ipset-watcher.sh \
+        /usr/local/bin/smartdns-firewall-apply.sh /usr/local/bin/smartdns-cert-deploy.sh \
+        /usr/local/bin/smartdns-hostname-cert-deploy.sh \
+        "${CERT_DIR}" "${STATE_DIR}/settings" "${DNS_ASSETS_DIR}" "${IPSET_SAVE_FILE}"; do
         if [[ -e "${path}" ]]; then
             local rel_path="${path#/}"
             local parent_dir
@@ -492,8 +500,18 @@ create_system_backup() {
         ipset save > "${CURRENT_BACKUP_DIR}/ipset.rules" 2>/dev/null || true
     fi
 
+    local active_ws="caddy"
+    if systemctl is-active --quiet nginx.service 2>/dev/null && ! systemctl is-active --quiet caddy.service 2>/dev/null; then
+        active_ws="nginx"
+    elif [[ ! -f "${CADDY_CONF_FILE}" && -f /etc/nginx/nginx.conf ]]; then
+        active_ws="nginx"
+    fi
+    printf '%s
+' "${active_ws}" > "${CURRENT_BACKUP_DIR}/web_server.meta"
+    chmod 0600 "${CURRENT_BACKUP_DIR}/web_server.meta"
+
     (
-        cd "${CURRENT_BACKUP_DIR}" && find fs systemd -type f -print0 2>/dev/null | xargs -0 -r sha256sum > "${CURRENT_BACKUP_DIR}/checksums.sha256"
+        cd "${CURRENT_BACKUP_DIR}" && find fs systemd web_server.meta -type f -print0 2>/dev/null | xargs -0 -r sha256sum > "${CURRENT_BACKUP_DIR}/checksums.sha256"
     ) || true
     chmod 0600 "${CURRENT_BACKUP_DIR}/checksums.sha256" 2>/dev/null || true
 

@@ -460,3 +460,53 @@ EOF_LOGROTATE
     chmod 0644 /etc/logrotate.d/smartdns-stealth.tmp
     mv -f /etc/logrotate.d/smartdns-stealth.tmp /etc/logrotate.d/smartdns-stealth
 }
+
+caddy_detect_legacy_nginx() {
+    if systemctl is-active --quiet nginx.service 2>/dev/null; then
+        return 0
+    fi
+    if [[ -f /etc/systemd/system/nginx.service.d/hardening.conf ]]; then
+        return 0
+    fi
+    if [[ -f /etc/nginx/nginx.conf ]] && grep -q 'doh-auth.log' /etc/nginx/nginx.conf 2>/dev/null; then
+        return 0
+    fi
+    if [[ "${WEB_SERVER:-}" == "nginx" ]]; then
+        return 0
+    fi
+    return 1
+}
+
+caddy_cleanup_legacy_nginx_post_migration() {
+    log_info "update.log" "Cleaning up SmartDNS-managed legacy Nginx artifacts after verified Caddy migration..."
+
+    systemctl stop nginx.service 2>/dev/null || true
+    systemctl disable nginx.service 2>/dev/null || true
+
+    rm -f /etc/systemd/system/nginx.service.d/hardening.conf 2>/dev/null || true
+    rmdir /etc/systemd/system/nginx.service.d 2>/dev/null || true
+    rm -f /etc/nginx/smartdns-web-auth.conf \
+          /etc/apt/sources.list.d/nginx-official.list \
+          /etc/apt/preferences.d/99nginx-official \
+          /etc/apt/keyrings/nginx-archive-keyring.gpg \
+          /var/log/nginx/doh-auth.log \
+          /var/log/nginx/dot-auth.log 2>/dev/null || true
+    gpasswd -d www-data ssl-smartdns >/dev/null 2>&1 || true
+
+    if [[ -f "${INITIAL_BACKUP_DIR}/preinstall-packages.list" ]] \
+        && grep -qx 'nginx' "${INITIAL_BACKUP_DIR}/preinstall-packages.list" 2>/dev/null; then
+        # Nginx был установлен до SmartDNS: не удаляем пакет, оставляем остановленным без конфликта портов
+        log_info "update.log" "Nginx was present prior to SmartDNS; package kept installed (disabled to avoid port 80/443 conflict)."
+    else
+        if dpkg -s nginx >/dev/null 2>&1; then
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get remove -y -q nginx >/dev/null 2>&1 || true
+            log_info "update.log" "Removed SmartDNS-installed legacy nginx package."
+        fi
+    fi
+
+    if declare -F manifest_remove_component_entries >/dev/null 2>&1; then
+        manifest_remove_component_entries "nginx" || true
+    fi
+    systemctl daemon-reload 2>/dev/null || true
+}
